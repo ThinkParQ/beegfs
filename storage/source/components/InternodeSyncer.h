@@ -7,6 +7,8 @@
 #include <common/threading/PThread.h>
 #include <common/Common.h>
 
+#include <atomic>
+
 class StorageTarget;
 
 class InternodeSyncer : public PThread
@@ -35,7 +37,7 @@ class InternodeSyncer : public PThread
       bool publishLocalTargetStateChanges(const TargetStateMap& oldStates,
          const TargetStateMap& changes);
 
-      static bool registerNode(AbstractDatagramListener* dgramLis);
+      static bool registerNode();
       static bool registerTargetMappings();
       static void requestBuddyTargetStates();
 
@@ -50,6 +52,7 @@ class InternodeSyncer : public PThread
       bool forcePublishCapacities; // true to force publishing target capacities
       bool forceStoragePoolsUpdate; // true to force update of storage pools
       bool forceCheckNetwork; // true to force update of network interfaces
+      std::atomic<bool> forceServerNodesSync{false};
 
       virtual void run();
       void syncLoop();
@@ -95,6 +98,11 @@ class InternodeSyncer : public PThread
       {
          std::lock_guard<Mutex> lock(forceCheckNetworkMutex);
          forceCheckNetwork = true;
+      }
+
+      void setForceNodesSync()
+      {
+         forceServerNodesSync = true;
       }
 
    private:

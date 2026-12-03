@@ -18,6 +18,13 @@ std::tuple<FileIDLock, FileIDLock> SetXAttrMsgEx::lock(EntryLockStore& store)
 
 bool SetXAttrMsgEx::processIncoming(ResponseContext& ctx)
 {
+   if (!getEntryInfo()->hasNonEscapingIDs() )
+   {
+      LOG(GENERAL, WARNING, "Rejecting message with unsafe entry info.",
+            ("from", ctx.peerName()));
+      return false;
+   }
+
 #ifdef BEEGFS_DEBUG
    const char* logContext = "SetXAttrMsg incoming";
    EntryInfo* entryInfo = this->getEntryInfo();

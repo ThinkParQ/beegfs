@@ -1,5 +1,6 @@
 #include "RetrieveDirEntriesMsgEx.h"
 
+#include <common/storage/Path.h>
 #include <common/storage/striping/Raid0Pattern.h>
 #include <net/msghelpers/MsgHelperStat.h>
 #include <program/Program.h>
@@ -11,6 +12,13 @@ bool RetrieveDirEntriesMsgEx::processIncoming(ResponseContext& ctx)
    unsigned hashDirNum = getHashDirNum();
    std::string currentContDirID = getCurrentContDirID();
    unsigned maxOutEntries = getMaxOutEntries();
+
+   if (!currentContDirID.empty() && !Path::isValidPathComponent(currentContDirID) )
+   {
+      log.log(Log_WARNING, "Rejecting unsafe content directory ID from " + ctx.peerName() + ": "
+         + currentContDirID);
+      return false;
+   }
 
    int64_t lastContDirOffset = getLastContDirOffset();
    int64_t lastHashDirOffset = getLastHashDirOffset();

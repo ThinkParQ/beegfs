@@ -1,3 +1,4 @@
+#include <common/storage/Path.h>
 #include <program/Program.h>
 
 #include "ListChunkDirIncrementalMsgEx.h"
@@ -15,6 +16,15 @@ bool ListChunkDirIncrementalMsgEx::processIncoming(ResponseContext& ctx)
    StringList names;
    IntList entryTypes;
    int64_t newOffset{0};
+
+   if (!relativeDir.empty() && !Path::isValidRelativePath(relativeDir) )
+   {
+      LogContext(__func__).log(Log_WARNING,
+         "Rejecting unsafe dir from " + ctx.peerName() + ": " + relativeDir);
+      ctx.sendResponse(ListChunkDirIncrementalRespMsg(FhgfsOpsErr_INVAL, &names, &entryTypes,
+         newOffset) );
+      return true;
+   }
 
    result = readChunks(targetID, isMirror, relativeDir, offset, maxOutEntries, onlyFiles, names,
       entryTypes, newOffset);

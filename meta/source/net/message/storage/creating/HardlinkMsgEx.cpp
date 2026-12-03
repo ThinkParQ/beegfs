@@ -60,6 +60,15 @@ std::tuple<FileIDLock, ParentNameLock, ParentNameLock, FileIDLock> HardlinkMsgEx
 
 bool HardlinkMsgEx::processIncoming(ResponseContext& ctx)
 {
+   if (!getFromInfo()->hasNonEscapingIDs()
+         || !getFromDirInfo()->hasNonEscapingIDs()
+         || !getToDirInfo()->hasNonEscapingIDs() )
+   {
+      LOG(GENERAL, WARNING, "Rejecting message with unsafe entry info.",
+            ("from", ctx.peerName()));
+      return false;
+   }
+
    LOG_DBG(GENERAL, DEBUG, "",
          ("fromDirID", getFromDirInfo()->getEntryID()),
          ("fromID", getFromInfo()->getEntryID()),

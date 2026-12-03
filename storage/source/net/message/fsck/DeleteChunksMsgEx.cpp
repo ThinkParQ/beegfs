@@ -1,5 +1,6 @@
 #include "DeleteChunksMsgEx.h"
 
+#include <common/storage/Path.h>
 #include <program/Program.h>
 #include <toolkit/StorageTkEx.h>
 
@@ -22,6 +23,15 @@ bool DeleteChunksMsgEx::processIncoming(ResponseContext& ctx)
       chunkDirRelative = iter->getSavedPath()->str();
 
       delPathStrRelative = chunkDirRelative + "/" + iter->getID();
+
+      if ((chunkDirRelative != "." && !Path::isValidRelativePath(chunkDirRelative) ) ||
+          !Path::isValidPathComponent(iter->getID() ) )
+      {
+         LogContext(logContext).log(Log_WARNING,
+            "Rejecting unsafe chunk path from " + ctx.peerName() + ": " + delPathStrRelative);
+         failedDeletes.push_back(*iter);
+         continue;
+      }
 
       auto* const target = app->getStorageTargets()->getTarget(iter->getTargetID());
 

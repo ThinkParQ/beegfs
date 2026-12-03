@@ -1,3 +1,4 @@
+#include <common/storage/Path.h>
 #include <common/toolkit/serialization/Serialization.h>
 #include <components/buddyresyncer/BuddyResyncer.h>
 #include <program/Program.h>
@@ -404,6 +405,13 @@ FhgfsOpsErr DirEntry::removeDirEntryName(const char* logContext, const std::stri
 FhgfsOpsErr DirEntry::removeDirEntryID(const std::string& dirEntryPath,
    const std::string& entryID, bool isBuddyMirrored)
 {
+   if (!Path::isNonEscapingPath(entryID) )
+   {
+      LOG(GENERAL, ERR, "Refusing to remove dentry-by-ID file with unsafe ID.",
+            ("dentryPath", dirEntryPath), ("id", entryID));
+      return FhgfsOpsErr_INVAL;
+   }
+
    std::string idPath = MetaStorageTk::getMetaDirEntryIDPath(dirEntryPath) +  entryID;
 
    FhgfsOpsErr idUnlinkRes = removeDirEntryFile(idPath);
@@ -433,6 +441,13 @@ FhgfsOpsErr DirEntry::removeBusyFile(const std::string& dirEntryBasePath,
    const char* logContext = "Unlinking dirEnty with busy inlined inode";
 
    App* app = Program::getApp();
+
+   if ((unlinkTypeFlags & DirEntry_UNLINK_ID) && !Path::isNonEscapingPath(entryID) )
+   {
+      LOG(GENERAL, ERR, "Refusing to unlink busy file with unsafe ID.",
+            ("dentryPath", dirEntryBasePath), ("name", entryName), ("id", entryID));
+      return FhgfsOpsErr_INVAL;
+   }
 
    std::string dentryPath = dirEntryBasePath + '/' + entryName;
    std::string idPath = MetaStorageTk::getMetaDirEntryIDPath(dirEntryBasePath ) + entryID;
@@ -543,6 +558,9 @@ out:
  */
 bool DirEntry::loadFromFileName(const std::string& dirEntryPath, const std::string& entryName)
 {
+   if (!Path::isValidPathComponent(entryName) )
+      return false;
+
    std::string entryNamePath = dirEntryPath + "/" + entryName;
 
    return loadFromFile(entryNamePath);
@@ -553,6 +571,9 @@ bool DirEntry::loadFromFileName(const std::string& dirEntryPath, const std::stri
  */
 bool DirEntry::loadFromID(const std::string& dirEntryPath, const std::string& entryID)
 {
+   if (!Path::isValidPathComponent(entryID) )
+      return false;
+
    std::string idStorePath = MetaStorageTk::getMetaDirEntryIDPath(dirEntryPath) + entryID;
 
    return loadFromFile(idStorePath);
@@ -593,6 +614,12 @@ bool DirEntry::loadFromFileXAttr(const std::string& path)
       if(unlikely(!des.good()))
       { // deserialization failed
          LogContext(logContext).logErr("Unable to deserialize dir-entry file: " + path);
+         goto error_exit;
+      }
+
+      if (unlikely(!hasNonEscapingIDs() ))
+      {
+         LogContext(logContext).logErr("Refusing dir-entry file with unsafe IDs: " + path);
          goto error_exit;
       }
 
@@ -672,6 +699,12 @@ bool DirEntry::loadFromFileContents(const std::string& path)
       if(unlikely(!des.good()))
       { // deserialization failed
          LogContext(logContext).logErr("Unable to deserialize dentry file: " + path);
+         goto error_close;
+      }
+
+      if (unlikely(!hasNonEscapingIDs() ))
+      {
+         LogContext(logContext).logErr("Refusing dentry file with unsafe IDs: " + path);
          goto error_close;
       }
 

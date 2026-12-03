@@ -1,6 +1,7 @@
 #pragma once
 
 #include <common/Common.h>
+#include <common/storage/Path.h>
 #include <common/toolkit/serialization/Serialization.h>
 
 class FsckDuplicateInodeInfo;
@@ -83,6 +84,11 @@ class FsckDuplicateInodeInfo
             % obj->saveNodeID
             % obj->isBuddyMirrored
             % obj->dirEntryType;
+      }
+
+      bool hasValidPathComponents() const
+      {
+         return Path::areValidOrEmptyPathComponents({&entryID, &parentDirID});
       }
 };
 

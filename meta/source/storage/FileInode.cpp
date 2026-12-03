@@ -826,6 +826,12 @@ bool FileInode::loadFromFileXAttr(const std::string& id, bool isBuddyMirrored)
          goto error_exit;
       }
 
+      if (unlikely(!hasNonEscapingIDs() ))
+      {
+         LogContext(logContext).logErr("Refusing inode file with unsafe IDs: " + metaFilename);
+         goto error_exit;
+      }
+
       // deserialization successful => init dyn attribs
 
       initFileInfoVec(); /* note: this can only be done after the stripePattern
@@ -890,6 +896,11 @@ bool FileInode::loadFromFileContents(const std::string& id, bool isBuddyMirrored
       if(!des.good())
       { // deserialization failed
          LogContext(logContext).logErr("Unable to deserialize inode in file: " + metaFilename);
+      }
+      else
+      if (!hasNonEscapingIDs() )
+      {
+         LogContext(logContext).logErr("Refusing inode file with unsafe IDs: " + metaFilename);
       }
       else
       { // deserialization successful => init dyn attribs

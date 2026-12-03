@@ -28,6 +28,7 @@ class MessagingTk
          RequestResponseArgs* rrArgs);
 
       static std::vector<char> recvMsgBuf(Socket& socket, int minTimeout = 0);
+      static std::vector<char> recvMsgBufT(Socket& socket, int recvTimeoutMS);
       static std::vector<char> createMsgVec(NetMessage& msg);
 
    private:

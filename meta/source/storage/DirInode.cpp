@@ -1558,6 +1558,12 @@ bool DirInode::loadFromFileXAttr()
          goto error_exit;
       }
 
+      if (unlikely(!hasNonEscapingIDs() ))
+      {
+         LogContext(logContext).logErr("Refusing metadata file with unsafe IDs: " + inodeFilename);
+         goto error_exit;
+      }
+
       retVal = true;
    }
    else
@@ -1618,6 +1624,11 @@ bool DirInode::loadFromFileContents()
       if (!des.good())
       { // deserialization failed
          LogContext(logContext).logErr("Unable to deserialize metadata in file: " + inodeFilename);
+      }
+      else
+      if (!hasNonEscapingIDs() )
+      {
+         LogContext(logContext).logErr("Refusing metadata file with unsafe IDs: " + inodeFilename);
       }
       else
       { // success

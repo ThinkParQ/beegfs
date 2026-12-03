@@ -36,6 +36,7 @@ StripePattern* StripePattern::deserialize(Deserializer& des, bool hasPoolId)
          break;
 
       case StripePatternType_Invalid:
+      default:
          des.setBad();
          return NULL;
    }

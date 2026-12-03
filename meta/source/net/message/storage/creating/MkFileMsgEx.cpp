@@ -4,6 +4,7 @@
 #include <common/storage/StatData.h>
 #include <components/FileEventLogger.h>
 #include <net/msghelpers/MsgHelperMkFile.h>
+#include <common/storage/Path.h>
 #include <program/Program.h>
 #include "MkFileMsgEx.h"
 
@@ -22,6 +23,15 @@ std::tuple<FileIDLock, ParentNameLock, FileIDLock> MkFileMsgEx::lock(EntryLockSt
 
 bool MkFileMsgEx::processIncoming(ResponseContext& ctx)
 {
+   if (!getParentInfo()->hasNonEscapingIDs()
+         || (hasFlag(NetMessageHeader::Flag_BuddyMirrorSecond)
+            && !Path::isValidPathComponent(getNewEntryID() ) ) )
+   {
+      LOG(GENERAL, WARNING, "Rejecting message with unsafe entry info.",
+            ("from", ctx.peerName()));
+      return false;
+   }
+
 #ifdef BEEGFS_DEBUG
    const char* logContext = "MkFileMsg incoming";
 #endif // BEEGFS_DEBUG

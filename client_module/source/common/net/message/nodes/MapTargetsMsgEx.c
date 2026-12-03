@@ -3,7 +3,7 @@
 #include <common/toolkit/SocketTk.h>
 #include <common/net/msghelpers/MsgHelperAck.h>
 #include <common/toolkit/ListTk.h>
-#include <nodes/NodeStoreEx.h>
+#include <components/InternodeSyncer.h>
 #include <app/config/Config.h>
 #include "MapTargetsMsgEx.h"
 
@@ -49,26 +49,16 @@ bool __MapTargetsMsgEx_processIncoming(NetMessage* this, struct App* app,
    const char* logContext = "MapTargetsMsg incoming";
 
    MapTargetsMsgEx* thisCast = (MapTargetsMsgEx*)this;
+   InternodeSyncer* internodeSyncer = App_getInternodeSyncer(app);
 
-   TargetMapper* targetMapper = App_getTargetMapper(app);
-   NumNodeID nodeID = MapTargetsMsgEx_getNodeID(thisCast);
-   struct TargetPoolMapping* mapping;
-
-   LOG_DEBUG_FORMATTED(log, 4, logContext, "Received a MapTargetsMsg from: %s",
-         Socket_formatAddrOrPeername(fromAddr, sock));
+   LOG_DEBUG_FORMATTED(log, Log_DEBUG, logContext, "Received a MapTargetsMsg from: %s; Node: %hu",
+         Socket_formatAddrOrPeername(fromAddr, sock), MapTargetsMsgEx_getNodeID(thisCast).value);
 
    IGNORE_UNUSED_VARIABLE(log);
    IGNORE_UNUSED_VARIABLE(logContext);
 
-   list_for_each_entry(mapping, &thisCast->poolMappings, _list)
-   {
-      bool wasNewTarget = TargetMapper_mapTarget(targetMapper, mapping->targetID, nodeID);
-      if(wasNewTarget)
-      {
-         LOG_DEBUG_FORMATTED(log, Log_WARNING, logContext, "Mapping target %hu => node %hu",
-            mapping->targetID, nodeID.value);
-      }
-   }
+   if (internodeSyncer)
+      InternodeSyncer_setForceNodesSync(internodeSyncer);
 
    // send ack
    MsgHelperAck_respondToAckRequest(app, MapTargetsMsgEx_getAckID(thisCast), fromAddr, sock,

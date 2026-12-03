@@ -8,6 +8,13 @@
 
 bool MovingDirInsertMsgEx::processIncoming(ResponseContext& ctx)
 {
+   if (!getToDirInfo()->hasNonEscapingIDs() )
+   {
+      LOG(GENERAL, WARNING, "Rejecting message with unsafe entry info.",
+            ("from", ctx.peerName()));
+      return false;
+   }
+
    rctx = &ctx;
 
    return BaseType::processIncoming(ctx);
@@ -43,6 +50,14 @@ std::unique_ptr<MirroredMessageResponseState> MovingDirInsertMsgEx::executeLocal
          "meta servers running the same version?" );
 
       retVal = FhgfsOpsErr_INTERNAL;
+      goto out;
+   }
+
+   if (!newDirEntry.hasNonEscapingIDs() )
+   {
+      LOG(GENERAL, WARNING, "Rejecting moved dir-entry with unsafe IDs.",
+            ("id", newDirEntry.getEntryID()));
+      retVal = FhgfsOpsErr_INVAL;
       goto out;
    }
 

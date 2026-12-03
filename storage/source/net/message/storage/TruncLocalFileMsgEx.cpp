@@ -77,6 +77,14 @@ bool TruncLocalFileMsgEx::processIncoming(ResponseContext& ctx)
       }
    }
 
+   if (!StorageTk::isValidChunkPathInput(getPathInfo(), getEntryID() ) )
+   {
+      LogContext(logContext).log(Log_WARNING,
+         std::string("Rejecting unsafe chunk entryID: ") + getEntryID() );
+      clientErrRes = FhgfsOpsErr_INVAL;
+      goto send_response;
+   }
+
    // forward to secondary (if appropriate)
    clientErrRes = forwardToSecondary(*target, ctx, &chunkLocked);
    if(unlikely(clientErrRes != FhgfsOpsErr_SUCCESS) )

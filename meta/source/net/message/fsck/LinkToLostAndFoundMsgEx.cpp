@@ -2,6 +2,7 @@
 
 #include <common/net/message/fsck/RemoveInodesMsg.h>
 #include <common/net/message/fsck/RemoveInodesRespMsg.h>
+#include <common/storage/Path.h>
 #include <program/Program.h>
 #include <toolkit/BuddyCommTk.h>
 
@@ -37,6 +38,17 @@ void LinkToLostAndFoundMsgEx::linkDirInodes(FsckDirInodeList* outFailedInodes,
    EntryLockStore* entryLockStore = Program::getApp()->getMirroredSessions()->getEntryLockStore();
 
    EntryInfo* lostAndFoundInfo = this->getLostAndFoundInfo();
+
+   if (!lostAndFoundInfo->hasNonEscapingIDs() )
+   {
+      LOG(GENERAL, WARNING, "Rejecting unsafe lost+found entry info.",
+            ("parentID", lostAndFoundInfo->getParentEntryID()),
+            ("id", lostAndFoundInfo->getEntryID()),
+            ("name", lostAndFoundInfo->getFileName()));
+      *outFailedInodes = dirInodes;
+      return;
+   }
+
    DirInode* lostAndFoundDir = metaStore->referenceDir(lostAndFoundInfo->getEntryID(),
       lostAndFoundInfo->getIsBuddyMirrored(), true);
 
@@ -50,6 +62,15 @@ void LinkToLostAndFoundMsgEx::linkDirInodes(FsckDirInodeList* outFailedInodes,
       for ( FsckDirInodeListIter iter = dirInodes.begin(); iter != dirInodes.end(); iter++ )
       {
          const std::string& entryID = iter->getID();
+
+         if (!Path::isValidPathComponent(entryID) )
+         {
+            LogContext(logContext).log(Log_WARNING,
+               "Rejecting unsafe fsck inode ID: " + entryID);
+            outFailedInodes->push_back(*iter);
+            continue;
+         }
+
          NumNodeID ownerNodeID = iter->getOwnerNodeID();
          DirEntryType entryType = DirEntryType_DIRECTORY;
          DirEntry newDirEntry(entryType, entryID, entryID, ownerNodeID);

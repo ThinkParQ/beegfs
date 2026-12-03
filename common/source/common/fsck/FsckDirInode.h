@@ -1,6 +1,7 @@
 #pragma once
 
 #include <common/Common.h>
+#include <common/storage/Path.h>
 #include <common/toolkit/FsckTk.h>
 #include <common/toolkit/serialization/Serialization.h>
 
@@ -219,6 +220,11 @@ class FsckDirInode
             % obj->isBuddyMirrored
             % obj->readable
             % obj->isMismirrored;
+      }
+
+      bool hasValidPathComponents() const
+      {
+         return Path::areValidOrEmptyPathComponents({&id, &parentDirID});
       }
 };
 

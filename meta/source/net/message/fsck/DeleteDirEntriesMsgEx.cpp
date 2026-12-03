@@ -1,5 +1,6 @@
 #include "DeleteDirEntriesMsgEx.h"
 
+#include <common/storage/Path.h>
 #include <program/Program.h>
 #include <common/fsck/FsckDirEntry.h>
 #include <toolkit/BuddyCommTk.h>
@@ -21,6 +22,14 @@ bool DeleteDirEntriesMsgEx::processIncoming(ResponseContext& ctx)
       const std::string& parentID = iter->getParentDirID();
       const std::string& entryName = iter->getName();
       FsckDirEntryType dirEntryType = iter->getEntryType();
+
+      if (!Path::isValidPathComponent(parentID) || !Path::isValidPathComponent(entryName) )
+      {
+         LOG(GENERAL, WARNING, "Rejecting unsafe fsck dir entry.", ("from", ctx.peerName()),
+               ("parentID", parentID), ("name", entryName));
+         failedEntries.push_back(*iter);
+         continue;
+      }
 
       FileIDLock dirLock;
       ParentNameLock dentryLock;

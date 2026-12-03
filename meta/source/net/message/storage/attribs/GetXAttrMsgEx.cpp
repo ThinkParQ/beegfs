@@ -7,6 +7,13 @@
 
 bool GetXAttrMsgEx::processIncoming(ResponseContext& ctx)
 {
+   if (!getEntryInfo()->hasNonEscapingIDs() )
+   {
+      LOG(GENERAL, WARNING, "Rejecting message with unsafe entry info.",
+            ("from", ctx.peerName()));
+      return false;
+   }
+
    const char* logContext = "GetXAttrMsg incoming";
    LogContext(logContext).log(Log_DEBUG , "name: " + this->getName() + "; size: " +
       StringTk::intToStr(this->getSize()) + ";");

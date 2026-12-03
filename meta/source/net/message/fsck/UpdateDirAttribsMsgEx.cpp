@@ -1,6 +1,7 @@
 #include "UpdateDirAttribsMsgEx.h"
 
 #include <storage/MetaStore.h>
+#include <common/storage/Path.h>
 #include <program/Program.h>
 #include <toolkit/BuddyCommTk.h>
 
@@ -18,6 +19,14 @@ bool UpdateDirAttribsMsgEx::processIncoming(ResponseContext& ctx)
    {
       // call the updating method
       const std::string& dirID = iter->getID();
+
+      if (!Path::isValidPathComponent(dirID) )
+      {
+         LOG(GENERAL, WARNING, "Rejecting unsafe fsck dir inode.", ("from", ctx.peerName()),
+               ("id", dirID));
+         failedInodes.push_back(*iter);
+         continue;
+      }
 
       FileIDLock lock;
 

@@ -4,6 +4,8 @@
 #include <common/net/sock/NetworkInterfaceCard.h>
 #include <common/nodes/Node.h>
 
+#define REGISTERNODEMSG_COMPATFLAG_NODE_HAS_HEARTBEAT_PATCH 2
+
 /**
  * Registers a new node with the management daemon.
  *
@@ -41,6 +43,8 @@ class RegisterNodeMsg : public NetMessageSerdes<RegisterNodeMsg>
          this->portTCP = portTCP;
 
          this->machineUUID = "";
+
+         addMsgHeaderCompatFeatureFlag(REGISTERNODEMSG_COMPATFLAG_NODE_HAS_HEARTBEAT_PATCH);
       }
 
       /**

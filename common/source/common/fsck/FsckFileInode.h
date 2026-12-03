@@ -2,6 +2,7 @@
 
 #include <common/Common.h>
 #include <common/toolkit/FsckTk.h>
+#include <common/storage/Path.h>
 #include <common/storage/PathInfo.h>
 #include <common/storage/StatData.h>
 #include <common/toolkit/serialization/Serialization.h>
@@ -208,6 +209,11 @@ class FsckFileInode
             % obj->isBuddyMirrored
             % obj->readable
             % obj->isMismirrored;
+      }
+
+      bool hasValidPathComponents() const
+      {
+         return Path::areValidOrEmptyPathComponents({&id, &parentDirID});
       }
 };
 

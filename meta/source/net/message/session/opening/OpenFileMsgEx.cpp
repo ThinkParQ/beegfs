@@ -16,6 +16,13 @@ FileIDLock OpenFileMsgEx::lock(EntryLockStore& store)
 
 bool OpenFileMsgEx::processIncoming(ResponseContext& ctx)
 {
+   if (!getEntryInfo()->hasNonEscapingIDs() )
+   {
+      LOG(GENERAL, WARNING, "Rejecting message with unsafe entry info.",
+            ("from", ctx.peerName()));
+      return false;
+   }
+
 #ifdef BEEGFS_DEBUG
    const char* logContext = "OpenFileMsg incoming";
 

@@ -88,3 +88,29 @@ TEST(StorageTk, findMountedPrefix)
       ASSERT_EQ(res.second, (Mount{"/dev/sda1", "/test/" FULL_SET_RAW, "ext4"}));
    }
 }
+
+static bool isValidOrigParent(const std::string& origParentID)
+{
+   PathInfo pathInfo(0, origParentID, PATHINFO_FEATURE_ORIG);
+   return StorageTk::isValidChunkPathInput(&pathInfo, "1A-2B-3");
+}
+
+TEST(StorageTk, isValidChunkPathInput)
+{
+   EXPECT_TRUE(StorageTk::isValidChunkPathInput(nullptr, "1A-2B-3"));
+   EXPECT_FALSE(StorageTk::isValidChunkPathInput(nullptr, "../x"));
+
+   EXPECT_TRUE(isValidOrigParent("0-6544F0A1-1"));
+   EXPECT_TRUE(isValidOrigParent("root"));
+   EXPECT_TRUE(isValidOrigParent("lost+found"));
+   EXPECT_TRUE(isValidOrigParent("disposal"));
+
+   EXPECT_FALSE(isValidOrigParent("../x"));
+   EXPECT_FALSE(isValidOrigParent("0-..ABCD-1"));
+   EXPECT_FALSE(isValidOrigParent("0-...ABC-1"));
+   EXPECT_FALSE(isValidOrigParent("0-.ABCD-1"));
+   EXPECT_FALSE(isValidOrigParent("0-ABC.DEF-1"));
+   EXPECT_FALSE(isValidOrigParent("0-..-1"));
+   EXPECT_FALSE(isValidOrigParent("0--1"));
+   EXPECT_FALSE(isValidOrigParent("..ABCD"));
+}

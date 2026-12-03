@@ -10,6 +10,13 @@
 
 bool FLockRangeMsgEx::processIncoming(ResponseContext& ctx)
 {
+   if (!getEntryInfo()->hasNonEscapingIDs() )
+   {
+      LOG(GENERAL, WARNING, "Rejecting message with unsafe entry info.",
+            ("from", ctx.peerName()));
+      return false;
+   }
+
    /* note: this code is very similar to FLockEntryMsgEx::processIncoming(), so if you change
       something here, you probably want to change it there, too. */
 

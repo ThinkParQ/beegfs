@@ -1,4 +1,5 @@
 #include <common/net/message/control/GenericResponseMsg.h>
+#include <common/storage/Path.h>
 #include <program/Program.h>
 #include <common/net/message/storage/creating/MkFileMsg.h>
 #include <common/net/message/storage/creating/MkFileRespMsg.h>
@@ -87,6 +88,15 @@ std::tuple<FileIDLock, ParentNameLock, FileIDLock> LookupIntentMsgEx::lock(Entry
 
 bool LookupIntentMsgEx::processIncoming(ResponseContext& ctx)
 {
+   if (!getParentInfo()->hasNonEscapingIDs()
+         || !getEntryInfo()->hasNonEscapingIDs()
+         || (!getNewEntryID().empty() && !Path::isValidPathComponent(getNewEntryID() ) ) )
+   {
+      LOG(GENERAL, WARNING, "Rejecting message with unsafe entry info.",
+            ("from", ctx.peerName()));
+      return false;
+   }
+
    App* app = Program::getApp();
 
    const std::string& parentEntryID = getParentInfo()->getEntryID();

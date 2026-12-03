@@ -10,8 +10,9 @@
 class NodesTk
 {
    public:
-      static bool waitForMgmtHeartbeat(PThread* currentThread, AbstractDatagramListener* dgramLis,
-         const NodeStoreServers* mgmtNodes, std::string hostname, uint16_t portUDP,
+      static bool waitForMgmtNode(PThread* currentThread, NodeStoreServers* mgmtNodes,
+         const std::string& hostname, uint16_t port, uint64_t connAuthHash,
+         AbstractNetMessageFactory* netMessageFactory, const NicAddressList& localNicList,
          unsigned timeoutMS, unsigned nameResolutionRetries);
       static std::shared_ptr<Node> downloadNodeInfo(const std::string& hostname,
          uint16_t port, uint64_t connAuthHash, AbstractNetMessageFactory* netMessageFactory,
@@ -42,6 +43,10 @@ class NodesTk
 
    private:
       NodesTk() {}
+
+      static std::shared_ptr<Node> requestNodeInfo(const SocketAddress& addr,
+         uint64_t connAuthHash, AbstractNetMessageFactory* netMessageFactory, NodeType nodeType,
+         int timeoutMS);
 };
 
 

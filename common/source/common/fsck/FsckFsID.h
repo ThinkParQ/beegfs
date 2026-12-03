@@ -2,6 +2,7 @@
 
 #include <common/Common.h>
 #include <common/nodes/NumNodeID.h>
+#include <common/storage/Path.h>
 #include <common/toolkit/serialization/Serialization.h>
 
 class FsckFsID;
@@ -114,6 +115,11 @@ class FsckFsID
             % obj->saveDevice
             % obj->saveInode
             % obj->isBuddyMirrored;
+      }
+
+      bool hasValidPathComponents() const
+      {
+         return Path::areValidOrEmptyPathComponents({&id, &parentDirID});
       }
 };
 

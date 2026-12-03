@@ -68,6 +68,26 @@ std::tuple<FileIDLock, FileIDLock, FileIDLock, ParentNameLock> MovingFileInsertM
 
 bool MovingFileInsertMsgEx::processIncoming(ResponseContext& ctx)
 {
+   if (!getToDirInfo()->hasNonEscapingIDs()
+         || !getFromFileInfo()->hasNonEscapingIDs() )
+   {
+      LOG(GENERAL, WARNING, "Rejecting message with unsafe entry info.",
+            ("from", ctx.peerName()));
+      return false;
+   }
+
+   {
+      FileInode newInode;
+      Deserializer des(getSerialBuf(), getSerialBufLen());
+      newInode.deserializeMetaData(des);
+      if (des.good() && !newInode.hasNonEscapingIDs() )
+      {
+         LOG(GENERAL, WARNING, "Rejecting moved file inode with unsafe IDs.",
+               ("from", ctx.peerName()), ("id", newInode.getEntryID()));
+         return false;
+      }
+   }
+
    rctx = &ctx;
 
    return BaseType::processIncoming(ctx);

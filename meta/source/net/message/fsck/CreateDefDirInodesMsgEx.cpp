@@ -1,4 +1,5 @@
 #include "CreateDefDirInodesMsgEx.h"
+#include <common/storage/Path.h>
 #include <program/Program.h>
 #include <toolkit/BuddyCommTk.h>
 
@@ -16,6 +17,14 @@ bool CreateDefDirInodesMsgEx::processIncoming(ResponseContext& ctx)
    {
       const std::string& inodeID = std::get<0>(*it);
       const bool isBuddyMirrored = std::get<1>(*it);
+
+      if (!Path::isValidPathComponent(inodeID) )
+      {
+         log.log(Log_WARNING, "Rejecting unsafe inode ID from " + ctx.peerName() + ": " + inodeID);
+         failedInodeIDs.push_back(inodeID);
+         continue;
+      }
+
       int mode = S_IFDIR | S_IRWXU;
       unsigned userID = 0; // root
       unsigned groupID = 0; // root

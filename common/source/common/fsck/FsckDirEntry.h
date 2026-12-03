@@ -2,6 +2,7 @@
 
 #include <common/Common.h>
 #include <common/nodes/NumNodeID.h>
+#include <common/storage/Path.h>
 #include <common/toolkit/serialization/Serialization.h>
 
 #define FsckDirEntryType_ISDIR(dirEntryType)         (dirEntryType == FsckDirEntryType_DIRECTORY)
@@ -255,6 +256,11 @@ class FsckDirEntry
             % obj->saveNodeID
             % obj->saveDevice
             % obj->saveInode;
+      }
+
+      bool hasValidPathComponents() const
+      {
+         return Path::areValidOrEmptyPathComponents({&id, &name, &parentDirID});
       }
 };
 

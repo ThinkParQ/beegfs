@@ -1,4 +1,5 @@
-#include <common/net/message/nodes/HeartbeatMsg.h>
+#include <common/net/message/nodes/RegisterNodeMsg.h>
+#include <common/net/message/nodes/RegisterNodeRespMsg.h>
 #include <common/net/message/nodes/ChangeTargetConsistencyStatesMsg.h>
 #include <common/net/message/nodes/ChangeTargetConsistencyStatesRespMsg.h>
 #include <common/net/message/nodes/RefreshCapacityPoolsMsg.h>
@@ -67,7 +68,7 @@ void InternodeSyncer::syncLoop()
    const App* app = Program::getApp();
    const Config* cfg = app->getConfig();
 
-   const int sleepIntervalMS = 3*1000; // 3sec
+   const int sleepIntervalMS = 1*1000;
 
    // If (undocumented) sysUpdateTargetStatesSecs is set in config, use that value, otherwise
    // default to 1/6 sysTargetOfflineTimeoutSecs.
@@ -123,15 +124,24 @@ void InternodeSyncer::syncLoop()
       }
 
       if (doRegisterLocalNode)
-         doRegisterLocalNode = !registerNode(app->getDatagramListener());
+         doRegisterLocalNode = !registerNode();
 
       // download & sync nodes
-      if (lastDownloadNodesT.elapsedMS() > downloadNodesIntervalMS)
+      if (forceServerNodesSync.exchange(false)
+            || (lastDownloadNodesT.elapsedMS() > downloadNodesIntervalMS))
       {
          downloadAndSyncNodes();
          downloadAndSyncTargetMappings();
 
          lastDownloadNodesT.setToNow();
+      }
+
+      // A timed call to downloadAndSyncClientNodes is already put on a separate timer queue from
+      // App::startComponents, so this triggers only if requested
+      if (forceClientNodesSync.exchange(false))
+      {
+         std::vector<NodeHandle> clientNodesList;
+         downloadAndSyncClientNodes(clientNodesList);
       }
 
       if (doStoragePoolsUpdate)
@@ -376,9 +386,9 @@ std::pair<bool, GetNodeCapacityPoolsRespMsg::PoolsMap> InternodeSyncer::download
 }
 
 /**
- * @return true if an ack was received for the heartbeat, false otherwise
+ * @return true if the mgmtd accepted the registration, false otherwise
  */
-bool InternodeSyncer::registerNode(AbstractDatagramListener* dgramLis)
+bool InternodeSyncer::registerNode()
 {
    const char* logContext = "Register node";
    static bool registrationFailureLogged = false; // to avoid log spamming
@@ -399,10 +409,10 @@ bool InternodeSyncer::registerNode(AbstractDatagramListener* dgramLis)
 
    std::string regToken = StorageTk::readOrCreateRegistrationToken(app->getMetaPath(), localNodeNumID);
 
-   HeartbeatMsg msg(regToken, localNodeNumID, NODETYPE_Meta, &nicList);
+   RegisterNodeMsg msg(regToken, localNodeNumID, NODETYPE_Meta, &nicList,
+      cfg->getConnMetaPort(), cfg->getConnMetaPort() );
    msg.setRootNumID(rootNodeID);
    msg.setRootIsBuddyMirrored(rootIsBuddyMirrored);
-   msg.setPorts(cfg->getConnMetaPort(), cfg->getConnMetaPort() );
    auto uuid = UUID::getMachineUUID();
    if (uuid.empty()) {
       LogContext(logContext).log(Log_CRITICAL,
@@ -411,7 +421,10 @@ bool InternodeSyncer::registerNode(AbstractDatagramListener* dgramLis)
    }
    msg.setMachineUUID(uuid);
 
-   bool nodeRegistered = dgramLis->sendToNodeUDPwithAck(mgmtNode, &msg);
+   const auto respMsg = MessagingTk::requestResponse(*mgmtNode, msg,
+      NETMSGTYPE_RegisterNodeResp);
+   bool nodeRegistered = respMsg
+      && static_cast<RegisterNodeRespMsg*>(respMsg.get())->getNodeNumID();
 
    if(nodeRegistered)
       LogContext(logContext).log(Log_WARNING, "Node registration successful.");
@@ -717,6 +730,8 @@ bool InternodeSyncer::downloadAndSyncNodes()
          LOG(STATES, CRITICAL,
             std::string("Root node ID (from sync results): ") + rootNodeID.str());
          app->getRootDir()->setOwnerNodeID(rootNodeID);
+         if (rootIsBuddyMirrored)
+            app->getRootDir()->setIsBuddyMirroredFlag(true);
       }
 
       printSyncResults(NODETYPE_Meta, &addedMetaNodes, &removedMetaNodes);
@@ -742,28 +757,41 @@ void InternodeSyncer::downloadAndSyncClients(bool requeue)
 {
    App* app = Program::getApp();
    NodeStore* mgmtNodes = app->getMgmtNodes();
-   NodeStoreClients* clientNodes = app->getClientNodes();
    TimerQueue* timerQ = app->getTimerQueue();
 
-   auto mgmtNode = mgmtNodes->referenceFirstNode();
-   if(!mgmtNode)
+   if(!mgmtNodes->referenceFirstNode())
       return;
 
    std::vector<NodeHandle> clientNodesList;
-   NumNodeIDList addedClientNodes;
-   NumNodeIDList removedClientNodes;
 
-   if(NodesTk::downloadNodes(*mgmtNode, NODETYPE_Client, clientNodesList, true) )
-   {
-      clientNodes->syncNodes(clientNodesList, &addedClientNodes, &removedClientNodes);
-      printSyncResults(NODETYPE_Client, &addedClientNodes, &removedClientNodes);
-
+   if (downloadAndSyncClientNodes(clientNodesList))
       syncClients(clientNodesList, true); // sync client sessions
-   }
 
    if (requeue)
       timerQ->enqueue(std::chrono::minutes(5),
             [] { InternodeSyncer::downloadAndSyncClients(true); });
+}
+
+bool InternodeSyncer::downloadAndSyncClientNodes(std::vector<NodeHandle>& outClientNodes)
+{
+   App* app = Program::getApp();
+   NodeStore* mgmtNodes = app->getMgmtNodes();
+   NodeStoreClients* clientNodes = app->getClientNodes();
+
+   auto mgmtNode = mgmtNodes->referenceFirstNode();
+   if(!mgmtNode)
+      return false;
+
+   NumNodeIDList addedClientNodes;
+   NumNodeIDList removedClientNodes;
+
+   if(!NodesTk::downloadNodes(*mgmtNode, NODETYPE_Client, outClientNodes, true) )
+      return false;
+
+   clientNodes->syncNodes(outClientNodes, &addedClientNodes, &removedClientNodes);
+   printSyncResults(NODETYPE_Client, &addedClientNodes, &removedClientNodes);
+
+   return true;
 }
 
 bool InternodeSyncer::downloadAndSyncTargetMappings()

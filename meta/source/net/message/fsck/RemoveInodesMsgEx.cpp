@@ -1,5 +1,6 @@
 #include <program/Program.h>
 #include <common/net/message/fsck/RemoveInodesRespMsg.h>
+#include <common/storage/Path.h>
 #include <common/toolkit/ZipIterator.h>
 #include <toolkit/BuddyCommTk.h>
 
@@ -19,6 +20,14 @@ bool RemoveInodesMsgEx::processIncoming(ResponseContext& ctx)
       const DirEntryType entryType = std::get<1>(*it);
       const bool isBuddyMirrored = std::get<2>(*it);
       FhgfsOpsErr rmRes;
+
+      if (!Path::isValidPathComponent(entryID) )
+      {
+         LogContext(__func__).log(Log_WARNING,
+            "Rejecting unsafe inode ID from " + ctx.peerName() + ": " + entryID);
+         failedIDList.push_back(entryID);
+         continue;
+      }
 
       FileIDLock dirLock;
       FileIDLock fileLock;

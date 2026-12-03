@@ -1,5 +1,6 @@
 #include "RetrieveFsIDsMsgEx.h"
 
+#include <common/storage/Path.h>
 #include <common/storage/striping/Raid0Pattern.h>
 #include <common/threading/SafeRWLock.h>
 #include <program/Program.h>
@@ -15,6 +16,13 @@ bool RetrieveFsIDsMsgEx::processIncoming(ResponseContext& ctx)
    bool buddyMirrored = getBuddyMirrored();
    std::string currentContDirID = getCurrentContDirID();
    unsigned maxOutIDs = getMaxOutIDs();
+
+   if (!currentContDirID.empty() && !Path::isValidPathComponent(currentContDirID) )
+   {
+      log.log(Log_WARNING, "Rejecting unsafe content directory ID from " + ctx.peerName() + ": "
+         + currentContDirID);
+      return false;
+   }
 
    int64_t lastContDirOffset = getLastContDirOffset();
    int64_t lastHashDirOffset = getLastHashDirOffset();

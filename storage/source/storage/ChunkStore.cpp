@@ -589,7 +589,7 @@ std::pair<FhgfsOpsErr, int> ChunkStore::openAndChown(const int targetFD, const s
    if (fchown(fd, quota.uid, quota.gid))
    {
       LOG(GENERAL, ERR, "Failed to chown().", path);
-      unlink(path.c_str());
+      unlinkat(targetFD, path.c_str(), 0);
       close(fd);
       return {FhgfsOpsErr_INTERNAL, -1};
    }
@@ -625,7 +625,7 @@ FhgfsOpsErr ChunkStore::openChunkFile(int targetFD, const Path* chunkDirPath,
          if(exceededError != QuotaExceededErrorType_NOT_EXCEEDED)
          {
             //check if a new chunk file is required, last check because it is a expensive operation!
-            if(!StorageTk::pathExists(chunkFilePathStr.c_str() ) )
+            if(!StorageTk::pathExists(targetFD, chunkFilePathStr) )
             { //report error only when quota is exceeded and a new chunk file is required
                LogContext(logContext).log(Log_NOTICE, QuotaData::QuotaExceededErrorTypeToString(
                   exceededError) + " UID: " + StringTk::uintToStr(quotaInfo->uid) + " ; GID: " +

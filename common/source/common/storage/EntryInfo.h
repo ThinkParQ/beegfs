@@ -7,6 +7,7 @@
 #pragma once
 
 #include <common/nodes/NumNodeID.h>
+#include <common/storage/Path.h>
 #include <common/storage/StorageDefinitions.h>
 
 #define ENTRYINFO_FEATURE_INLINED       1 // indicate inlined inode, might be outdated
@@ -76,6 +77,12 @@ class EntryInfo
             % serdes::stringAlign4(obj->fileName)
             % obj->ownerNodeID
             % padding;
+      }
+
+      bool hasNonEscapingIDs() const
+      {
+         return Path::isNonEscapingPath(parentEntryID) && Path::isNonEscapingPath(entryID)
+            && Path::isNonEscapingPath(fileName);
       }
 
 

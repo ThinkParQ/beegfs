@@ -331,7 +331,19 @@ void SessionStore::deserializeLockStates(Deserializer& des, MetaStore& metaStore
       if (!des.good())
          break;
 
-      auto [inode, referenceRes] = metaStore.referenceFile(&info);
+      MetaFileHandle inode;
+      if (info.hasNonEscapingIDs() )
+         std::tie(inode, std::ignore) = metaStore.referenceFile(&info);
+
+      if (!inode)
+      {
+         LOG(SESSIONS, ERR, "Discarding lock state of unknown or unsafe inode.",
+               ("parentID", info.getParentEntryID()), ("id", info.getEntryID()));
+
+         FileInode discarded;
+         des % discarded.lockState();
+         continue;
+      }
 
       des % inode->lockState();
 

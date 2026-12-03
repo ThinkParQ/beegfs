@@ -22,6 +22,13 @@ HashDirLock MkLocalDirMsgEx::lock(EntryLockStore& store)
 
 bool MkLocalDirMsgEx::processIncoming(ResponseContext& ctx)
 {
+   if (!getEntryInfo()->hasNonEscapingIDs() )
+   {
+      LOG(GENERAL, WARNING, "Rejecting message with unsafe entry info.",
+            ("from", ctx.peerName()));
+      return false;
+   }
+
    EntryInfo* entryInfo = getEntryInfo();
 
    LOG_DBG(GENERAL, DEBUG, "", entryInfo->getEntryID(), entryInfo->getFileName());

@@ -74,6 +74,13 @@ bool GetChunkFileAttribsMsgEx::processIncoming(ResponseContext& ctx)
 
       int statErrCode = 0;
 
+      if (!StorageTk::isValidChunkPathInput(getPathInfo(), entryID) )
+      {
+         LogContext(logContext).log(Log_WARNING, "Rejecting unsafe chunk entryID: " + entryID);
+         clientErrRes = FhgfsOpsErr_INVAL;
+         goto send_response;
+      }
+
       std::string chunkPath = StorageTk::getFileChunkPath(getPathInfo(), entryID);
 
       uint64_t newStorageVersion = syncedPaths->lockPath(entryID, targetID); // L O C K path

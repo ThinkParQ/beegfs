@@ -17,6 +17,13 @@ std::tuple<FileIDLock, ParentNameLock, FileIDLock> MoveFileInodeMsgEx::lock(Entr
 
 bool MoveFileInodeMsgEx::processIncoming(ResponseContext& ctx)
 {
+   if (!getFromFileEntryInfo()->hasNonEscapingIDs() )
+   {
+      LOG(GENERAL, WARNING, "Rejecting message with unsafe entry info.",
+            ("from", ctx.peerName()));
+      return false;
+   }
+
    rctx = &ctx;
    return BaseType::processIncoming(ctx);
 }

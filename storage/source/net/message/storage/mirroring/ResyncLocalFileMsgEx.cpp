@@ -2,6 +2,7 @@
 #include <common/net/message/storage/mirroring/ResyncLocalFileRespMsg.h>
 #include <common/toolkit/MessagingTk.h>
 #include <net/msghelpers/MsgHelperIO.h>
+#include <common/storage/Path.h>
 #include <toolkit/StorageTkEx.h>
 
 #include <program/Program.h>
@@ -59,6 +60,14 @@ bool ResyncLocalFileMsgEx::processIncoming(ResponseContext& ctx)
          goto send_response;
       }
 
+   }
+
+   if (!Path::isValidRelativePath(relativeChunkPathStr) )
+   {
+      LogContext(__func__).log(Log_WARNING,
+         "Rejecting unsafe chunk path from " + ctx.peerName() + ": " + relativeChunkPathStr);
+      retVal = FhgfsOpsErr_INVAL;
+      goto send_response;
    }
 
    target = app->getStorageTargets()->getTarget(targetID);

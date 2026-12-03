@@ -1,48 +1,33 @@
 #include <common/net/message/nodes/SetMirrorBuddyGroupRespMsg.h>
-#include <common/nodes/MirrorBuddyGroupMapper.h>
-#include <common/toolkit/MessagingTk.h>
-
 #include <program/Program.h>
 
 #include "SetMirrorBuddyGroupMsgEx.h"
 
+
 bool SetMirrorBuddyGroupMsgEx::processIncoming(ResponseContext& ctx)
 {
-   LogContext log("SetMirrorBuddyGroupMsg incoming");
-
-   App* app = Program::getApp();
-
-   MirrorBuddyGroupMapper* buddyGroupMapper;
+   InternodeSyncer* internodeSyncer = Program::getApp()->getInternodeSyncer();
    NodeType nodeType = getNodeType();
 
-   switch (nodeType)
+   LOG_DBG(MIRRORING, DEBUG, "SetMirrorBuddyGroup received.", ("from", ctx.peerName()),
+         ("nodeType", nodeType), ("buddyGroupID", getBuddyGroupID()));
+
+   if (nodeType != NODETYPE_Storage && nodeType != NODETYPE_Meta)
    {
-      case NODETYPE_Storage:
-         buddyGroupMapper = app->getStorageBuddyGroupMapper();
-         break;
-
-      case NODETYPE_Meta:
-         buddyGroupMapper = app->getMetaBuddyGroupMapper();
-         break;
-
-      default:
-         log.logErr("Node type mismatch");
-         return false;
+      LOG(MIRRORING, ERR, "Node type mismatch.", nodeType);
+      return false;
    }
 
+   if (internodeSyncer)
+   {
+      internodeSyncer->setForceTargetStatesUpdate();
 
-   uint16_t buddyGroupID = this->getBuddyGroupID();
-   uint16_t primaryTargetID = this->getPrimaryTargetID();
-   uint16_t secondaryTargetID = this->getSecondaryTargetID();
-   bool allowUpdate = this->getAllowUpdate();
-   uint16_t newBuddyGroupID = 0;
+      if (nodeType == NODETYPE_Meta)
+         internodeSyncer->setForcePoolsUpdate();
+   }
 
-   FhgfsOpsErr mapResult = buddyGroupMapper->mapMirrorBuddyGroup(buddyGroupID, primaryTargetID,
-      secondaryTargetID, app->getLocalNode().getNumID(), allowUpdate, &newBuddyGroupID);
-
-   if(!acknowledge(ctx) )
-      ctx.sendResponse(SetMirrorBuddyGroupRespMsg(mapResult, newBuddyGroupID) );
+   if (!acknowledge(ctx))
+      ctx.sendResponse(SetMirrorBuddyGroupRespMsg(FhgfsOpsErr_SUCCESS, getBuddyGroupID()));
 
    return true;
 }
-

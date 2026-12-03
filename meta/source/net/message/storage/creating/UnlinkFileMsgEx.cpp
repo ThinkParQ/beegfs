@@ -42,6 +42,14 @@ std::tuple<HashDirLock, FileIDLock, ParentNameLock, FileIDLock> UnlinkFileMsgEx:
 
 bool UnlinkFileMsgEx::processIncoming(ResponseContext& ctx)
 {
+   if (!getParentInfo()->hasNonEscapingIDs()
+         || !fileInfo.hasNonEscapingIDs() )
+   {
+      LOG(GENERAL, WARNING, "Rejecting message with unsafe entry info.",
+            ("from", ctx.peerName()));
+      return false;
+   }
+
 #ifdef BEEGFS_DEBUG
    const char* logContext = "UnlinkFileMsg incoming";
 

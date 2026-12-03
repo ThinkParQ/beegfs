@@ -8,6 +8,7 @@
 
 #include <string>
 #include <cstring>
+#include <initializer_list>
 #include <vector>
 #include <stdexcept>
 #include <utility>
@@ -275,6 +276,24 @@ class Path
       {
          ostr << p.pathStr;
          return ostr;
+      }
+
+      static bool isValidPathComponent(const std::string& component);
+
+      static bool isValidRelativePath(const std::string& path);
+
+      static bool isNonEscapingPath(const std::string& path);
+
+      static bool areValidOrEmptyPathComponents(
+         std::initializer_list<const std::string*> components)
+      {
+         for (const std::string* component : components)
+         {
+            if (!component->empty() && !isValidPathComponent(*component) )
+               return false;
+         }
+
+         return true;
       }
 
    private:

@@ -5,6 +5,13 @@
 
 bool BumpFileVersionMsgEx::processIncoming(ResponseContext& ctx)
 {
+   if (!getEntryInfo().hasNonEscapingIDs() )
+   {
+      LOG(GENERAL, WARNING, "Rejecting message with unsafe entry info.",
+            ("from", ctx.peerName()));
+      return false;
+   }
+
    LOG_DBG(SESSIONS, DEBUG, "", getEntryInfo().getEntryID(), getEntryInfo().getIsBuddyMirrored(),
          hasFlag(NetMessageHeader::Flag_BuddyMirrorSecond),
          isMsgHeaderFeatureFlagSet(BUMPFILEVERSIONMSG_FLAG_PERSISTENT),

@@ -308,7 +308,6 @@ FhgfsOpsErr MessagingTk::requestResponseTarget(RequestResponseTarget* rrTarget,
 }
 
 std::vector<char> MessagingTk::recvMsgBuf(Socket& socket, int minTimeout)
-try
 {
    AbstractApp* app = PThread::getCurrentThreadApp();
    int connMsgLongTimeout = app->getCommonConfig()->getConnMsgLongTimeout();
@@ -319,6 +318,12 @@ try
       ? -1
       : std::max<int>(minTimeout, RECEIVE_TIMEOUT);
 
+   return recvMsgBufT(socket, recvTimeoutMS);
+}
+
+std::vector<char> MessagingTk::recvMsgBufT(Socket& socket, int recvTimeoutMS)
+try
+{
    std::vector<char> result(MSGBUF_DEFAULT_SIZE);
 
    // receive at least the message header

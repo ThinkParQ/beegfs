@@ -3,7 +3,8 @@
 #include <common/net/message/nodes/ChangeTargetConsistencyStatesMsg.h>
 #include <common/net/message/nodes/ChangeTargetConsistencyStatesRespMsg.h>
 #include <common/net/message/nodes/GetNodeCapacityPoolsRespMsg.h>
-#include <common/net/message/nodes/HeartbeatMsg.h>
+#include <common/net/message/nodes/RegisterNodeMsg.h>
+#include <common/net/message/nodes/RegisterNodeRespMsg.h>
 #include <common/net/message/nodes/MapTargetsMsg.h>
 #include <common/net/message/nodes/MapTargetsRespMsg.h>
 #include <common/net/message/nodes/RefreshCapacityPoolsMsg.h>
@@ -65,7 +66,7 @@ void InternodeSyncer::syncLoop()
    App* app = Program::getApp();
    Config* cfg = app->getConfig();
 
-   const int sleepIntervalMS = 3*1000; // 3sec
+   const int sleepIntervalMS = 1*1000;
 
    const unsigned sweepNormalMS = 5*1000; // 5sec
    const unsigned sweepStressedMS = 2*1000; // 2sec
@@ -119,7 +120,7 @@ void InternodeSyncer::syncLoop()
       }
 
       if (doRegisterLocalNode)
-         doRegisterLocalNode = !registerNode(app->getDatagramListener());
+         doRegisterLocalNode = !registerNode();
 
       if(lastIdleDisconnectT.elapsedMS() > idleDisconnectIntervalMS)
       {
@@ -128,7 +129,8 @@ void InternodeSyncer::syncLoop()
       }
 
       // download & sync nodes
-      if(lastDownloadNodesT.elapsedMS() > downloadNodesIntervalMS)
+      if(forceServerNodesSync.exchange(false)
+            || (lastDownloadNodesT.elapsedMS() > downloadNodesIntervalMS))
       {
          downloadAndSyncNodes();
          downloadAndSyncTargetMappings();
@@ -481,11 +483,11 @@ bool InternodeSyncer::publishLocalTargetStateChanges(const TargetStateMap& oldSt
 }
 
 /**
- * Send a HeartbeatMsg to mgmt.
+ * Send a RegisterNodeMsg to mgmt.
  *
- * @return true if node and targets registration successful
+ * @return true if node registration successful
  */
-bool InternodeSyncer::registerNode(AbstractDatagramListener* dgramLis)
+bool InternodeSyncer::registerNode()
 {
    static bool registrationFailureLogged = false; // to avoid log spamming
 
@@ -503,8 +505,8 @@ bool InternodeSyncer::registerNode(AbstractDatagramListener* dgramLis)
    NumNodeID localNodeNumID = localNode.getNumID();
    NicAddressList nicList(localNode.getNicList() );
 
-   HeartbeatMsg msg(localNode.getAlias(), localNodeNumID, NODETYPE_Storage, &nicList);
-   msg.setPorts(cfg->getConnStoragePort(), cfg->getConnStoragePort() );
+   RegisterNodeMsg msg(localNode.getAlias(), localNodeNumID, NODETYPE_Storage, &nicList,
+      cfg->getConnStoragePort(), cfg->getConnStoragePort() );
    auto uuid = UUID::getMachineUUID();
    if (uuid.empty()) {
       LogContext(logContext).log(Log_CRITICAL,
@@ -513,7 +515,10 @@ bool InternodeSyncer::registerNode(AbstractDatagramListener* dgramLis)
    }
    msg.setMachineUUID(uuid);
 
-   bool registered = dgramLis->sendToNodeUDPwithAck(mgmtNode, &msg);
+   const auto respMsg = MessagingTk::requestResponse(*mgmtNode, msg,
+      NETMSGTYPE_RegisterNodeResp);
+   bool registered = respMsg
+      && static_cast<RegisterNodeRespMsg*>(respMsg.get())->getNodeNumID();
 
    if(registered)
       LogContext(logContext).log(Log_WARNING, "Node registration successful.");

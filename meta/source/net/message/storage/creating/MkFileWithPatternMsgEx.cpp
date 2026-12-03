@@ -29,6 +29,13 @@ std::tuple<FileIDLock, ParentNameLock, FileIDLock> MkFileWithPatternMsgEx::lock(
 
 bool MkFileWithPatternMsgEx::processIncoming(ResponseContext& ctx)
 {
+   if (!getParentInfo()->hasNonEscapingIDs() )
+   {
+      LOG(GENERAL, WARNING, "Rejecting message with unsafe entry info.",
+            ("from", ctx.peerName()));
+      return false;
+   }
+
    const EntryInfo* parentInfo = getParentInfo();
    std::string newFileName = getNewFileName();
    EntryInfo newEntryInfo;

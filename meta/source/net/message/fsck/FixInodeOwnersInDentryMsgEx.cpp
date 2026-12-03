@@ -2,6 +2,7 @@
 
 #include <common/storage/striping/Raid0Pattern.h>
 #include <common/fsck/FsckDirEntry.h>
+#include <common/storage/Path.h>
 #include <program/Program.h>
 #include <toolkit/BuddyCommTk.h>
 
@@ -22,6 +23,16 @@ bool FixInodeOwnersInDentryMsgEx::processIncoming(ResponseContext& ctx)
    {
       const std::string& parentID = dentryIter->getParentDirID();
       const std::string& entryName = dentryIter->getName();
+
+      if (!Path::isValidPathComponent(parentID) || !Path::isValidPathComponent(entryName) )
+      {
+         LOG(GENERAL, WARNING, "Rejecting unsafe fsck dir entry.", ("from", ctx.peerName()),
+               ("parentID", parentID), ("name", entryName));
+         failedEntries.push_back(*dentryIter);
+         dentryIter++;
+         ownerIter++;
+         continue;
+      }
 
       ParentNameLock lock;
 

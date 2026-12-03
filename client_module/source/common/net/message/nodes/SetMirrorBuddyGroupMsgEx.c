@@ -1,5 +1,6 @@
 #include <common/net/msghelpers/MsgHelperAck.h>
-#include <common/nodes/MirrorBuddyGroupMapper.h>
+#include <common/toolkit/SocketTk.h>
+#include <components/InternodeSyncer.h>
 #include <app/App.h>
 
 #include "SetMirrorBuddyGroupMsgEx.h"
@@ -46,49 +47,26 @@ bool __SetMirrorBuddyGroupMsgEx_processIncoming(NetMessage* this, struct App* ap
    struct sockaddr_in6* fromAddr, struct Socket* sock, char* respBuf, size_t bufLen)
 {
    Logger* log = App_getLogger(app);
-   MirrorBuddyGroupMapper* mirrorBuddyGroupMapper;
-   TargetMapper* targetMapper = NULL;
    const char* logContext = "SetMirrorBuddyGroupMsg Incoming";
-   FhgfsOpsErr addGroupResult;
 
    SetMirrorBuddyGroupMsgEx* thisCast = (SetMirrorBuddyGroupMsgEx*)this;
-
-   uint16_t primaryTargetID = SetMirrorBuddyGroupMsgEx_getPrimaryTargetID(thisCast);
-   uint16_t secondaryTargetID = SetMirrorBuddyGroupMsgEx_getSecondaryTargetID(thisCast);
-   uint16_t buddyGroupID = SetMirrorBuddyGroupMsgEx_getBuddyGroupID(thisCast);
-   bool allowUpdate = SetMirrorBuddyGroupMsgEx_getAllowUpdate(thisCast);
+   InternodeSyncer* internodeSyncer = App_getInternodeSyncer(app);
 
    NodeType nodeType = SetMirrorBuddyGroupMsgEx_getNodeType(thisCast);
 
-   switch (nodeType)
+   LOG_DEBUG_FORMATTED(log, Log_DEBUG, logContext,
+      "Received a SetMirrorBuddyGroupMsg from: %s; Node type: %s; Group ID: %hu",
+      Socket_formatAddrOrPeername(fromAddr, sock), Node_nodeTypeToStr(nodeType),
+      SetMirrorBuddyGroupMsgEx_getBuddyGroupID(thisCast) );
+
+   if (nodeType != NODETYPE_Storage && nodeType != NODETYPE_Meta)
    {
-      case NODETYPE_Storage:
-         mirrorBuddyGroupMapper = App_getStorageBuddyGroupMapper(app);
-         targetMapper = App_getTargetMapper(app);
-         break;
-
-      case NODETYPE_Meta:
-         mirrorBuddyGroupMapper = App_getMetaBuddyGroupMapper(app);
-         break;
-
-      default:
-         Logger_logErr(log, logContext, "Node type mismatch");
-         return false;
+      Logger_logErr(log, logContext, "Node type mismatch");
+      return false;
    }
 
-   addGroupResult = MirrorBuddyGroupMapper_addGroup(mirrorBuddyGroupMapper, app->cfg, targetMapper,
-      buddyGroupID, primaryTargetID, secondaryTargetID, allowUpdate);
-
-   if (addGroupResult == FhgfsOpsErr_SUCCESS)
-      Logger_logFormatted(log, Log_NOTICE, logContext, "Added mirror group: Node type: %s; "
-            "Group ID: %hu; Primary target ID: %hu; Secondary target ID: %hu.",
-            Node_nodeTypeToStr(nodeType), buddyGroupID, primaryTargetID, secondaryTargetID);
-   else
-      Logger_logFormatted(log, Log_WARNING, logContext, "Error adding mirror buddy group: "
-            "Node type: %s, Group ID: %hu; Primary target ID: %hu; Secondary target ID: %hu; "
-            "Error: %s",
-            Node_nodeTypeToStr(nodeType), buddyGroupID, primaryTargetID, secondaryTargetID,
-            FhgfsOpsErr_toErrString(addGroupResult) );
+   if (internodeSyncer)
+      InternodeSyncer_setForceTargetStatesUpdate(internodeSyncer);
 
    // send Ack
    MsgHelperAck_respondToAckRequest(app, SetMirrorBuddyGroupMsgEx_getAckID(thisCast), fromAddr,

@@ -6,6 +6,13 @@
 
 bool ListXAttrMsgEx::processIncoming(ResponseContext& ctx)
 {
+   if (!getEntryInfo()->hasNonEscapingIDs() )
+   {
+      LOG(GENERAL, WARNING, "Rejecting message with unsafe entry info.",
+            ("from", ctx.peerName()));
+      return false;
+   }
+
    #ifdef BEEGFS_DEBUG
       const char* logContext = "ListXAttrMsg incoming";
    #endif // BEEGFS_DEBUG

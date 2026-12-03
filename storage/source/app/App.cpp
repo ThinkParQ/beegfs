@@ -2,7 +2,6 @@
 #include <common/components/worker/queue/UserWorkContainer.h>
 #include <common/components/worker/DummyWork.h>
 #include <common/components/ComponentInitException.h>
-#include <common/components/RegistrationDatagramListener.h>
 #include <common/net/message/nodes/RegisterNodeMsg.h>
 #include <common/net/message/nodes/RegisterNodeRespMsg.h>
 #include <common/net/message/nodes/RegisterTargetMsg.h>
@@ -1010,29 +1009,14 @@ bool App::waitForMgmtNode()
    const unsigned waitTimeoutMS = 0; // infinite wait
    const unsigned nameResolutionRetries = 3;
 
-   unsigned udpListenPort = cfg->getConnStoragePort();
-   unsigned udpMgmtdPort = cfg->getConnMgmtdPort();
+   unsigned mgmtdPort = cfg->getConnMgmtdPort();
    std::string mgmtdHost = cfg->getSysMgmtdHost();
-   NicAddressList nicList = getLocalNicList();
-
-   RegistrationDatagramListener regDGramLis(&netFilter, nicList, ackStore, udpListenPort,
-      this->cfg->getConnRestrictOutboundInterfaces() );
-
-   regDGramLis.start();
 
    log->log(Log_CRITICAL, "Waiting for beegfs-mgmtd@" +
-      mgmtdHost + ":" + StringTk::uintToStr(udpMgmtdPort) + "...");
+      mgmtdHost + ":" + StringTk::uintToStr(mgmtdPort) + "...");
 
-
-   bool gotMgmtd = NodesTk::waitForMgmtHeartbeat(
-      this, &regDGramLis, mgmtNodes, mgmtdHost, udpMgmtdPort, waitTimeoutMS, nameResolutionRetries);
-
-   regDGramLis.selfTerminate();
-   regDGramLis.sendDummyToSelfUDP(); // for faster termination
-
-   regDGramLis.join();
-
-   return gotMgmtd;
+   return NodesTk::waitForMgmtNode(this, mgmtNodes, mgmtdHost, mgmtdPort, cfg->getConnAuthHash(),
+      netMessageFactory, getLocalNicList(), waitTimeoutMS, nameResolutionRetries);
 }
 
 /**
@@ -1281,17 +1265,7 @@ bool App::registerAndDownloadMgmtInfo()
 
    int retrySleepTimeMS = 10000; // 10sec
 
-   unsigned udpListenPort = cfg->getConnStoragePort();
    bool allSuccessful = false;
-   NicAddressList nicList = getLocalNicList();
-
-   // start temporary registration datagram listener
-
-   RegistrationDatagramListener regDGramLis(&netFilter, nicList, ackStore, udpListenPort,
-      this->cfg->getConnRestrictOutboundInterfaces() );
-
-   regDGramLis.start();
-
 
    // loop until we're registered and everything is downloaded (or until we got interrupted)
 
@@ -1300,7 +1274,7 @@ bool App::registerAndDownloadMgmtInfo()
       // register ourself
       // (note: node registration needs to be done before downloads to get notified of updates)
 
-      if(!InternodeSyncer::registerNode(&regDGramLis) ||
+      if(!InternodeSyncer::registerNode() ||
          !InternodeSyncer::registerTargetMappings() )
          continue;
 
@@ -1364,14 +1338,6 @@ bool App::registerAndDownloadMgmtInfo()
       break;
 
    } while(!waitForSelfTerminateOrder(retrySleepTimeMS) );
-
-
-   // stop temporary registration datagram listener
-
-   regDGramLis.selfTerminate();
-   regDGramLis.sendDummyToSelfUDP(); // for faster termination
-
-   regDGramLis.join();
 
    if(allSuccessful)
       log->log(Log_NOTICE, "Registration and management info download complete.");

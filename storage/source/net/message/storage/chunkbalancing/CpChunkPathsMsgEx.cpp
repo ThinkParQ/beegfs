@@ -1,5 +1,6 @@
 #include <common/net/message/control/GenericResponseMsg.h>
 #include <common/net/message/storage/chunkbalancing/CpChunkPathsRespMsg.h>
+#include <common/storage/Path.h>
 #include <toolkit/StorageTkEx.h>
 #include <program/Program.h>
 #include <components/chunkbalancer/ChunkBalancerFileSyncSlave.h>
@@ -8,6 +9,13 @@
 
 bool CpChunkPathsMsgEx::processIncoming(ResponseContext& ctx)
 {
+   if (!getEntryInfo()->hasNonEscapingIDs() )
+   {
+      LOG(GENERAL, WARNING, "Rejecting message with unsafe entry info.",
+            ("from", ctx.peerName()));
+      return false;
+   }
+
    const char* logContext = "CpChunkPathsMsg incoming";
 
    uint16_t targetID = getTargetID();
@@ -21,6 +29,14 @@ bool CpChunkPathsMsgEx::processIncoming(ResponseContext& ctx)
 
    App* app = Program::getApp();
    bool isBuddyMirrorChunk = isMsgHeaderFeatureFlagSet(CPCHUNKPATHSMSG_FLAG_BUDDYMIRROR);
+
+   if (!Path::isValidRelativePath(relativePath) )
+   {
+      LogContext(logContext).log(Log_WARNING,
+         "Rejecting unsafe chunk path from " + ctx.peerName() + ": " + relativePath);
+      cpMsgRes = FhgfsOpsErr_INVAL;
+      goto send_response;
+   }
 
    if (isBuddyMirrorChunk)
    { // given source targetID refers to a buddy mirror group ID, turn it into primary targetID

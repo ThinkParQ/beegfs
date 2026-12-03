@@ -1,5 +1,6 @@
 #include <common/net/message/nodes/GenericDebugRespMsg.h>
 #include <common/net/msghelpers/MsgHelperGenericDebug.h>
+#include <common/storage/Path.h>
 #include <common/storage/quota/Quota.h>
 #include <common/toolkit/MessagingTk.h>
 #include <program/Program.h>
@@ -472,6 +473,9 @@ std::string GenericDebugMsgEx::processOpDumpDentry(std::istringstream& commandSt
       isBuddyMirrored = StringTk::strToBool(*iter);
    }
 
+   if (!Path::isValidPathComponent(parentDirID) || !Path::isValidPathComponent(entryName) )
+      return "Invalid parentDirID or entryName";
+
    DirInode* parentDirInode = metaStore->referenceDir(parentDirID, isBuddyMirrored, false);
 
    if (!parentDirInode)
@@ -523,6 +527,9 @@ std::string GenericDebugMsgEx::processOpWriteDirDentry(std::istringstream& comma
       isBuddyMirrored = StringTk::strToBool(*iter);
    }
 
+   if (!Path::isValidPathComponent(parentDirID) || !Path::isValidPathComponent(entryName) )
+      return "Invalid parentDirID or entryName";
+
    DirInode* parentDirInode = metaStore->referenceDir(parentDirID, isBuddyMirrored, true);
 
    if (!parentDirInode)
@@ -561,7 +568,7 @@ std::string GenericDebugMsgEx::processOpDumpInode(std::istringstream& commandStr
    // get inodeID from command string
    std::getline(commandStream, inodeID, ' ');
 
-   if(inodeID.empty() )
+   if(!Path::isValidPathComponent(inodeID) )
       return "Invalid or missing inode ID";
 
    // get isBuddyMirrored from command string
@@ -681,6 +688,9 @@ std::string GenericDebugMsgEx::processOpDumpInlinedInode(std::istringstream& com
       isBuddyMirrored = StringTk::strToBool(*iter);
    }
 
+   if (!Path::isValidPathComponent(parentEntryID) || !Path::isValidPathComponent(entryName) )
+      return "Invalid parentDirID or entryName";
+
    EntryInfo entryInfo(localNodeID, parentEntryID, "unknown", entryName, DirEntryType_REGULARFILE,
       0);
 
@@ -799,6 +809,9 @@ std::string GenericDebugMsgEx::processOpWriteDirInode(std::istringstream& comman
       return "Invalid or missing parameters; Parameter format: " + paramFormatStr;
    }
 
+   if (!Path::isValidPathComponent(entryID) || !Path::isNonEscapingPath(parentDirID) )
+      return "Invalid entryID or parentDirID";
+
    DirInode* dirInode = metaStore->referenceDir(entryID, isBuddyMirrored, true);
 
    if ( !dirInode )
@@ -870,6 +883,9 @@ std::string GenericDebugMsgEx::processOpWriteInlinedFileInode(std::istringstream
 
    EntryInfo entryInfo(Program::getApp()->getLocalNodeNumID(), parentDirID, entryID, name,
       DirEntryType_REGULARFILE, 0);
+
+   if (!entryInfo.hasNonEscapingIDs() )
+      return "Invalid parentDirID, entryName or entryID";
 
    auto [fileInode, referenceRes] = metaStore->referenceFile(&entryInfo);
 

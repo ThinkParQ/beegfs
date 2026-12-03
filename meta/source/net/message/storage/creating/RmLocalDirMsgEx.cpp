@@ -23,6 +23,13 @@ std::tuple<HashDirLock, FileIDLock> RmLocalDirMsgEx::lock(EntryLockStore& store)
 
 bool RmLocalDirMsgEx::processIncoming(ResponseContext& ctx)
 {
+   if (!getDelEntryInfo()->hasNonEscapingIDs() )
+   {
+      LOG(GENERAL, WARNING, "Rejecting message with unsafe entry info.",
+            ("from", ctx.peerName()));
+      return false;
+   }
+
    rctx = &ctx;
 
    return BaseType::processIncoming(ctx);

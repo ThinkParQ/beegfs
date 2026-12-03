@@ -48,7 +48,7 @@ bool Serialization_deserializeStr(DeserializeCtx* ctx,
       return false;
 
    // check length and terminating zero
-   if(unlikely( (ctx->length < *outStrLen + 1) || ( (ctx->data)[*outStrLen] != 0) ) )
+   if(unlikely( (*outStrLen >= ctx->length) || ( (ctx->data)[*outStrLen] != 0) ) )
       return false;
 
    // string start
@@ -127,7 +127,7 @@ bool Serialization_deserializeStrAlign4(DeserializeCtx* ctx,
       return false;
 
    // check length and terminating zero
-   if(unlikely( (ctx->length < *outStrLen + 1) || ( (ctx->data)[*outStrLen] != 0) ) )
+   if(unlikely( (*outStrLen >= ctx->length) || ( (ctx->data)[*outStrLen] != 0) ) )
       return false;
 
    // string start
@@ -138,7 +138,7 @@ bool Serialization_deserializeStrAlign4(DeserializeCtx* ctx,
    padding = (ctx->data - bufAtStart) % 4;
    if(padding != 0)
    {
-      if(unlikely(ctx->length < padding) )
+      if(unlikely(ctx->length < 4 - padding) )
          return false;
 
       ctx->data += 4 - padding;

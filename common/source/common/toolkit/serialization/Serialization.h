@@ -695,7 +695,8 @@ struct RawStringDes
       *str.size = length;
       *str.data = des.currentPosition();
 
-      des.skip(length + 1);
+      des.skip(length);
+      des.skip(1);
       if(unlikely(!des.good() ) )
          return des;
 

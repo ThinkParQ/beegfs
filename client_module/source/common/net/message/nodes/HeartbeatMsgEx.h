@@ -12,7 +12,6 @@ static inline void HeartbeatMsgEx_init(HeartbeatMsgEx* this);
 static inline void HeartbeatMsgEx_initFromNodeData(HeartbeatMsgEx* this,
    const char* nodeID, NumNodeID nodeNumID, int nodeType, NicAddressList* nicList);
 
-extern void __HeartbeatMsgEx_processIncomingRoot(HeartbeatMsgEx* this, struct App* app);
 
 // virtual functions
 extern void HeartbeatMsgEx_serializePayload(NetMessage* this, SerializeCtx* ctx);

@@ -230,6 +230,20 @@ FhgfsOpsErr BuddyResyncerDirSyncSlave::getBuddyDirContents(Node& node, const std
 
       if (listRes == FhgfsOpsErr_SUCCESS)
       {
+         for (const auto& name : respMsgCast->getNames())
+         {
+            if (!Path::isValidPathComponent(name) )
+            {
+               LogContext(__func__).logErr("Refusing invalid chunk dir entry name from buddy; "
+                  "dirPath: " + dirPath + "; "
+                  "name: " + name + "; "
+                  "targetID: " + StringTk::uintToStr(targetID) + "; "
+                  "node: " + node.getTypedNodeID());
+
+               return FhgfsOpsErr_INVAL;
+            }
+         }
+
          outNewOffset = respMsgCast->getNewOffset();
          respMsgCast->getNames().swap(outNames);
          respMsgCast->getEntryTypes().swap(outEntryTypes);

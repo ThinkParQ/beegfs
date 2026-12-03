@@ -6,8 +6,5 @@ class HeartbeatMsgEx : public HeartbeatMsg
 {
    public:
       virtual bool processIncoming(ResponseContext& ctx);
-
-   private:
-      void processIncomingRoot();
 };
 

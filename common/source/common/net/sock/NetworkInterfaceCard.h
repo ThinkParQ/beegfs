@@ -140,6 +140,8 @@ struct BackedNicAddressListDes {
          NicAddress nic;
 
          des % nic;
+         if (!des.good())
+            break;
 
          value.backing.push_back(nic);
       }

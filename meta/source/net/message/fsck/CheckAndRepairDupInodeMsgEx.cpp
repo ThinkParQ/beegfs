@@ -1,3 +1,4 @@
+#include <common/storage/Path.h>
 #include <program/Program.h>
 #include <common/net/message/fsck/CheckAndRepairDupInodeRespMsg.h>
 
@@ -16,6 +17,14 @@ bool CheckAndRepairDupInodeMsgEx::processIncoming(ResponseContext& ctx)
       const std::string& parentEntryID = inode.getParentDirID();
       const bool isBuddyMirrored = inode.getIsBuddyMirrored();
 
+      if (!inode.hasValidPathComponents() )
+      {
+         LOG(GENERAL, WARNING, "Rejecting unsafe fsck inode info.", ("from", ctx.peerName()),
+               ("parentID", parentEntryID), ("id", entryID));
+         failedIDList.push_back(entryID);
+         continue;
+      }
+
       FileIDLock dirLock = {entryLockStore, parentEntryID, true};
       FileIDLock fileLock = {entryLockStore, entryID, true};
 
@@ -23,6 +32,14 @@ bool CheckAndRepairDupInodeMsgEx::processIncoming(ResponseContext& ctx)
       fileInfo.setBuddyMirroredFlag(isBuddyMirrored);
 
       DirInode* parentDir = metaStore->referenceDir(parentEntryID, isBuddyMirrored, true);
+      if (!parentDir)
+      {
+         LOG(GENERAL, WARNING, "Could not reference parent directory of duplicate inode.",
+               ("parentID", parentEntryID), ("id", entryID));
+         failedIDList.push_back(entryID);
+         continue;
+      }
+
       FhgfsOpsErr repairRes = metaStore->checkAndRepairDupFileInode(*parentDir, &fileInfo);
 
       if (repairRes != FhgfsOpsErr_SUCCESS)

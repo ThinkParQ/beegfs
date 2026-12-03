@@ -3,7 +3,7 @@
 #include <common/toolkit/SocketTk.h>
 #include <common/net/msghelpers/MsgHelperAck.h>
 #include <common/toolkit/ListTk.h>
-#include <components/InvalReader.h>
+#include <components/InternodeSyncer.h>
 #include <nodes/NodeStoreEx.h>
 #include <app/config/Config.h>
 #include "HeartbeatMsgEx.h"
@@ -118,155 +118,17 @@ bool __HeartbeatMsgEx_processIncoming(NetMessage* this, struct App* app,
    const char* logContext = "Heartbeat incoming";
 
    HeartbeatMsgEx* thisCast = (HeartbeatMsgEx*)this;
+   InternodeSyncer* internodeSyncer = App_getInternodeSyncer(app);
+   int nodeType = HeartbeatMsgEx_getNodeType(thisCast);
 
-   NicAddressList nicList;
-   Node* node;
-   NodeConnPool* connPool;
-   Node* localNode;
-   NicAddressList localNicList;
-   NicListCapabilities localNicCaps;
-   NodeStoreEx* nodes = NULL;
-   bool isNodeNew;
-   NumNodeID nodeNumID;
-   int nodeType;
+   Logger_logFormatted(log, Log_DEBUG, logContext, "Heartbeat for node %u (%s)",
+      HeartbeatMsgEx_getNodeNumID(thisCast).value, Node_nodeTypeToStr(nodeType) );
 
-   // check if nodeNumID is set
-   nodeNumID = HeartbeatMsgEx_getNodeNumID(thisCast);
-   if(NumNodeID_isZero(&nodeNumID))
-   { // shouldn't happen: this node would need to register first to get a nodeNumID assigned
-      Logger_logFormatted(log, Log_WARNING, logContext,
-         "Rejecting heartbeat of node without numeric ID: %s (Type: %s)",
-         HeartbeatMsgEx_getNodeID(thisCast),
-         Node_nodeTypeToStr(HeartbeatMsgEx_getNodeType(thisCast) ) );
+   if (internodeSyncer && (nodeType == NODETYPE_Meta || nodeType == NODETYPE_Storage) )
+      InternodeSyncer_setForceNodesSync(internodeSyncer);
 
-      goto ack_resp;
-   }
-
-   // find the corresponding node store for this node type
-
-   nodeType = HeartbeatMsgEx_getNodeType(thisCast);
-   switch(nodeType)
-   {
-      case NODETYPE_Meta:
-         nodes = App_getMetaNodes(app); break;
-
-      case NODETYPE_Storage:
-         nodes = App_getStorageNodes(app); break;
-
-      case NODETYPE_Mgmt:
-         nodes = App_getMgmtNodes(app); break;
-
-      default:
-      {
-         const char* nodeID = HeartbeatMsgEx_getNodeID(thisCast);
-
-         Logger_logErrFormatted(log, logContext, "Invalid node type: %d (%s); ID: %s",
-            nodeType, Node_nodeTypeToStr(nodeType), nodeID);
-
-         goto ack_resp;
-      } break;
-   }
-
-   // construct node
-
-   NicAddressList_init(&nicList);
-
-   HeartbeatMsgEx_parseNicList(thisCast, &nicList);
-
-   App_lockNicList(app);
-   {
-      Node_InitParams params = {0};
-      params.app = app;
-      params.nodeID = HeartbeatMsgEx_getNodeID(thisCast);
-      params.nodeNumID = HeartbeatMsgEx_getNodeNumID(thisCast);
-      params.nodeType = nodeType;
-      params.portUDP = HeartbeatMsgEx_getPortUDP(thisCast);
-      params.portTCP = HeartbeatMsgEx_getPortTCP(thisCast);
-      params.nicList = &nicList;
-      params.localRdmaNicList = (nodeType == NODETYPE_Meta || nodeType == NODETYPE_Storage)
-         ? App_getLocalRDMANicListLocked(app) : NULL;
-
-      node = Node_construct(&params);
-
-      // (will belong to the NodeStore => no destruct() required)
-   }
-   App_unlockNicList(app);
-
-   // set local nic capabilities
-
-   localNode = App_getLocalNode(app);
-   Node_cloneNicList(localNode, &localNicList);
-   connPool = Node_getConnPool(node);
-
-   NIC_supportedCapabilities(&localNicList, &localNicCaps);
-   NodeConnPool_setLocalNicCaps(connPool, &localNicCaps);
-
-   // add node to store (or update it)
-
-   isNodeNew = NodeStoreEx_addOrUpdateNode(nodes, &node);
-   if(isNodeNew)
-   {
-      bool supportsRDMA = NIC_supportsRDMA(&nicList);
-
-      Logger_logFormatted(log, Log_WARNING, logContext,
-         "New node: %s %s [ID: %hu]; %s",
-         Node_nodeTypeToStr(nodeType),
-         HeartbeatMsgEx_getNodeID(thisCast),
-         HeartbeatMsgEx_getNodeNumID(thisCast).value,
-         (supportsRDMA ? "RDMA; " : "") );
-
-      if (app->invalReader && nodeType==NODETYPE_Meta)
-      {
-         InvalReader_startMetaThread(app->invalReader, nodeNumID);
-      }
-   }
-
-   __HeartbeatMsgEx_processIncomingRoot(thisCast, app);
-
-ack_resp:
-   // send ack
    MsgHelperAck_respondToAckRequest(app, HeartbeatMsgEx_getAckID(thisCast), fromAddr, sock,
       respBuf, bufLen);
 
-   // clean-up
-   ListTk_kfreeNicAddressListElems(&nicList);
-   NicAddressList_uninit(&nicList);
-   ListTk_kfreeNicAddressListElems(&localNicList);
-   NicAddressList_uninit(&localNicList);
-
    return true;
 }
-
-/**
- * Handles the contained root information.
- */
-void __HeartbeatMsgEx_processIncomingRoot(HeartbeatMsgEx* this, App* app)
-{
-   Logger* log = App_getLogger(app);
-   const char* logContext = "Heartbeat incoming (root)";
-
-   NodeStoreEx* metaNodes;
-   bool setRootRes;
-   NodeOrGroup rootOwner = this->rootIsBuddyMirrored
-      ? NodeOrGroup_fromGroup(this->rootNumID.value)
-      : NodeOrGroup_fromNode(this->rootNumID);
-   NumNodeID rootNumID = HeartbeatMsgEx_getRootNumID(this);
-
-   // check whether root info is defined
-   if( (HeartbeatMsgEx_getNodeType(this) != NODETYPE_Meta) || (NumNodeID_isZero(&rootNumID)))
-      return;
-
-   // try to apply the contained root info
-
-   metaNodes = App_getMetaNodes(app);
-
-   setRootRes = NodeStoreEx_setRootOwner(metaNodes, rootOwner, false);
-
-   if(setRootRes)
-   { // found the very first root
-      Logger_logFormatted(log, Log_CRITICAL, logContext, "Root (by Heartbeat): %hu",
-         HeartbeatMsgEx_getRootNumID(this).value );
-   }
-
-}
-

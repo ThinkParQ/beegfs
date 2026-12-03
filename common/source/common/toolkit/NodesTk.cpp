@@ -21,68 +21,124 @@
 #include "NodesTk.h"
 #include "common/net/sock/IPAddress.h"
 
+#define NODESTK_REQUEST_NODE_INFO_TIMEOUT_MS 3000
+
 /**
- * Wait for the first node to appear in the management nodes store.
+ * Request the mgmt node info via TCP and add the mgmt node to the management nodes store.
  *
  * @param currentThread the calling thread (used to catch self-terminate order, may be NULL)
  * @param hostname hostname of mgmtd service
- * @param portUDP udp port of mgmtd service
+ * @param port tcp port of mgmtd service
  * @param timeoutMS 0 for infinite
  * @param nameResolutionRetries number of times to try resolving the hostname of the
  *                              management node. 0 for infinite.
- * @return true if heartbeat received, false if cancelled because of termination order
+ * @return true if mgmt node was added, false if cancelled because of termination order, timeout
+ *    or name resolution failure
  */
-bool NodesTk::waitForMgmtHeartbeat(PThread* currentThread, AbstractDatagramListener* dgramLis,
-   const NodeStoreServers* mgmtNodes, std::string hostname, uint16_t portUDP,
+bool NodesTk::waitForMgmtNode(PThread* currentThread, NodeStoreServers* mgmtNodes,
+   const std::string& hostname, uint16_t port, uint64_t connAuthHash,
+   AbstractNetMessageFactory* netMessageFactory, const NicAddressList& localNicList,
    unsigned timeoutMS, unsigned nameResolutionRetries)
 {
-   bool gotMgmtHeartbeat = false;
-
-   const int waitForNodeSleepMS = 750;
+   const int waitSleepMS = 750;
    Time startTime;
    Time lastRetryTime;
    unsigned nextRetryDelayMS = 0;
+   bool requestFailureLogged = false;
 
-   HeartbeatRequestMsg msg;
-   auto msgBuf = MessagingTk::createMsgVec(msg);
-
-
-   // wait for mgmt node to appear and periodically resend request
    while(!currentThread || !currentThread->getSelfTerminate() )
    {
       if(lastRetryTime.elapsedMS() >= nextRetryDelayMS)
       { // time to send request again
-         try {
-            const auto addr = IPAddress::resolve(hostname);
+         std::shared_ptr<Node> node;
 
-            sockaddr_in6 sas = SocketAddress(addr, portUDP).toSockaddr();
-            dgramLis->sendto(&msgBuf[0], msgBuf.size(), 0, reinterpret_cast<struct sockaddr*>(&sas));
+         try
+         {
+            const auto addr = IPAddress::resolve(hostname);
+            node = requestNodeInfo(SocketAddress(addr, port), connAuthHash,
+               netMessageFactory, NODETYPE_Mgmt, NODESTK_REQUEST_NODE_INFO_TIMEOUT_MS);
          }
-         catch (std::exception &e) {
-            LOG(COMMUNICATION, ERR, "Failed to resolve hostname.", hostname,
+         catch (const SocketException& e)
+         {
+            if (!requestFailureLogged)
+            {
+               LOG(COMMUNICATION, WARNING, "Failed to request mgmt node info.", hostname,
                   e.what());
+               requestFailureLogged = true;
+            }
+            else
+               LOG(COMMUNICATION, DEBUG, "Failed to request mgmt node info.", hostname, e.what());
+         }
+         catch (const std::exception& e)
+         {
+            LOG(COMMUNICATION, ERR, "Failed to resolve hostname.", hostname, e.what());
             if (nameResolutionRetries != 0 && --nameResolutionRetries == 0)
                break;
+         }
+
+         if (node)
+         {
+            NicAddressList localNicListCopy(localNicList);
+            NicListCapabilities localNicCaps;
+
+            NetworkInterfaceCard::supportedCapabilities(&localNicListCopy, &localNicCaps);
+            node->getConnPool()->setLocalNicList(localNicListCopy, localNicCaps);
+
+            mgmtNodes->addOrUpdateNode(std::move(node));
+            return true;
          }
 
          lastRetryTime.setToNow();
          nextRetryDelayMS = getRetryDelayMS(startTime.elapsedMS() );
       }
 
-      /* note: we can't sleep in waitForFirstNode() for too long, because we need to check
-         getSelfTerminate() every now and then */
-
-      gotMgmtHeartbeat = mgmtNodes->waitForFirstNode(waitForNodeSleepMS);
-      if(gotMgmtHeartbeat)
-         break; // got management node in store
-
       if(timeoutMS && (startTime.elapsedMS() >= timeoutMS) )
          break; // caller-given timeout expired
+
+      if (currentThread)
+         currentThread->waitForSelfTerminateOrder(waitSleepMS);
+      else
+         ::usleep(waitSleepMS * 1000);
    }
 
-   return gotMgmtHeartbeat;
+   return false;
 }
 
+std::shared_ptr<Node> NodesTk::requestNodeInfo(const SocketAddress& addr,
+   uint64_t connAuthHash, AbstractNetMessageFactory* netMessageFactory, NodeType nodeType,
+   int timeoutMS)
+{
+   StandardSocket socket(SOCK_STREAM);
+   socket.connect(addr);
+
+   if (connAuthHash)
+   {
+      AuthenticateChannelMsg msg(connAuthHash);
+      auto msgBuf = MessagingTk::createMsgVec(msg);
+      socket.send(&msgBuf[0], msgBuf.size(), 0);
+   }
+
+   {
+      HeartbeatRequestMsg msg;
+      auto msgBuf = MessagingTk::createMsgVec(msg);
+      socket.send(&msgBuf[0], msgBuf.size(), 0);
+   }
+
+   auto respBuf = MessagingTk::recvMsgBufT(socket, timeoutMS);
+   if (respBuf.empty())
+      return nullptr;
+
+   auto respMsg = netMessageFactory->createFromBuf(std::move(respBuf));
+   if (respMsg->getMsgType() != NETMSGTYPE_Heartbeat)
+      return nullptr;
+
+   auto& hb = static_cast<HeartbeatMsg&>(*respMsg.get());
+   if (hb.getNodeType() != nodeType)
+      return nullptr;
+
+   return std::make_shared<Node>(hb.getNodeType(), hb.getNodeID(), hb.getNodeNumID(),
+      hb.getPortUDP(), hb.getPortTCP(), hb.getNicList());
+}
 
 /**
  * @param hostname hostname of node
@@ -95,46 +151,20 @@ std::shared_ptr<Node> NodesTk::downloadNodeInfo(const std::string& hostname,
 {
    const Time started;
 
+   const int attemptTimeoutMS = timeoutMS < 0
+      ? NODESTK_REQUEST_NODE_INFO_TIMEOUT_MS
+      : std::min(NODESTK_REQUEST_NODE_INFO_TIMEOUT_MS, timeoutMS);
+
    while (timeoutMS < 0 || started.elapsedMS() < (unsigned) timeoutMS)
    {
       try
       {
-         StandardSocket socket(SOCK_STREAM);
-         socket.connect(hostname.c_str(), port);
+         const auto addr = IPAddress::resolve(hostname);
 
-         if (connAuthHash)
-         {
-            AuthenticateChannelMsg msg(connAuthHash);
-            auto msgBuf = MessagingTk::createMsgVec(msg);
-            socket.send(&msgBuf[0], msgBuf.size(), 0);
-         }
-
-         {
-            HeartbeatRequestMsg msg;
-            auto msgBuf = MessagingTk::createMsgVec(msg);
-            socket.send(&msgBuf[0], msgBuf.size(), 0);
-         }
-
-         // wait for a while - if the connection is not reset, we are very likely to receive a reply
-         auto respBuf = MessagingTk::recvMsgBuf(socket, std::min(1000, timeoutMS));
-
-         if (respBuf.empty())
-            continue;
-
-         auto respMsg = netMessageFactory->createFromBuf(std::move(respBuf));
-         if (respMsg->getMsgType() != NETMSGTYPE_Heartbeat)
-            return nullptr;
-
-         auto& hb = static_cast<HeartbeatMsg&>(*respMsg.get());
-
-         if (hb.getNodeType() != nodeType)
-            return nullptr;
-
-         return std::make_shared<Node>(hb.getNodeType(), hb.getNodeID(),
-            hb.getNodeNumID(), hb.getPortUDP(),
-            hb.getPortTCP(), hb.getNicList());
+         return requestNodeInfo(SocketAddress(addr, port), connAuthHash, netMessageFactory,
+            nodeType, attemptTimeoutMS);
       }
-      catch (const SocketException& e)
+      catch (const std::exception& e)
       {
          // ignore error, try again until timeout elapses. sleep for a bit to avoid busy-looping
          // when connect returns immediatly.

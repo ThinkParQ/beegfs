@@ -21,7 +21,7 @@ class InternodeSyncer : public PThread
       InternodeSyncer(TargetConsistencyState initialConsistencyState);
       virtual ~InternodeSyncer() { }
 
-      static bool registerNode(AbstractDatagramListener* dgramLis);
+      static bool registerNode();
 
       static bool updateMetaStatesAndBuddyGroups(TargetConsistencyState& outConsistencyState,
          bool publish);
@@ -32,6 +32,7 @@ class InternodeSyncer : public PThread
       static bool downloadAndSyncTargetStatesAndBuddyGroups();
 
       static void downloadAndSyncClients(bool requeue);
+      static bool downloadAndSyncClientNodes(std::vector<NodeHandle>& outClientNodes);
 
       static bool updateMetaCapacityPools();
       static bool updateMetaBuddyCapacityPools();
@@ -54,6 +55,8 @@ class InternodeSyncer : public PThread
       std::atomic<bool> forcePublishCapacities; // true to force publishing free capacity
       std::atomic<bool> forceStoragePoolsUpdate; // true to force update of storage pools
       std::atomic<bool> forceCheckNetwork; // true to force checking of network changes
+      std::atomic<bool> forceServerNodesSync{false};
+      std::atomic<bool> forceClientNodesSync{false};
 
       // Keeps track of the timeout during which the node may not send state reports because it is
       // waiting to be offlined by the mgmtd.
@@ -111,6 +114,16 @@ class InternodeSyncer : public PThread
       void setForceCheckNetwork()
       {
          forceCheckNetwork = true;
+      }
+
+      void setForceNodesSync()
+      {
+         forceServerNodesSync = true;
+      }
+
+      void setForceClientsSync()
+      {
+         forceClientNodesSync = true;
       }
 
       TargetConsistencyState getNodeConsistencyState()

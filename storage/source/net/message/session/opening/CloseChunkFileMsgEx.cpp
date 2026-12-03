@@ -70,6 +70,14 @@ std::pair<FhgfsOpsErr, CloseChunkFileMsgEx::DynamicAttribs> CloseChunkFileMsgEx:
       }
    }
 
+   if (!StorageTk::isValidChunkPathInput(getPathInfo(),
+         SessionTk::fileIDFromHandleID(fileHandleID) ) )
+   {
+      LogContext(logContext).log(Log_WARNING, "Rejecting unsafe chunk fileHandleID: "
+         + fileHandleID);
+      return {FhgfsOpsErr_INVAL, {}};
+   }
+
    // forward to secondary (if appropriate)
 
    closeMsgRes = forwardToSecondary(ctx);
@@ -234,6 +242,7 @@ bool CloseChunkFileMsgEx::getDynamicAttribsByPath(std::string fileHandleID, uint
       : *target->getChunkFD();
 
    std::string fileID = SessionTk::fileIDFromHandleID(fileHandleID);
+
    std::string pathStr = StorageTk::getFileChunkPath(getPathInfo(), fileID);
 
    uint64_t storageVersion = syncedPaths->lockPath(fileID, targetID); // L O C K path

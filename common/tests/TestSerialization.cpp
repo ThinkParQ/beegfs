@@ -1137,3 +1137,40 @@ TEST(Serialization, stringCollections)
       testStringCollection<std::set>(expected);
    }
 }
+
+TEST(Serialization, stringLengthOverflow)
+{
+   const char buf[] = {'\xff', '\xff', '\xff', '\xff', 0, 0, 0, 0};
+   std::string str;
+
+   Deserializer des(buf, sizeof(buf));
+   des % str;
+   ASSERT_FALSE(des.good());
+}
+
+TEST(Serialization, nicListCountOverflow)
+{
+   const char buf[] = {0, 0, 0, 0, '\xff', '\xff', '\xff', '\xff'};
+   NicAddressList backing;
+   NicAddressList* ptr = nullptr;
+
+   Deserializer des(buf, sizeof(buf));
+   des % serdesNicAddressList(ptr, backing);
+   ASSERT_FALSE(des.good());
+   ASSERT_TRUE(backing.empty());
+}
+
+TEST(Serialization, stripePatternUnknownType)
+{
+   const char buf[] = {
+      16, 0, 0, 0,
+      99, 0, 0, 0,
+      0, 0, 1, 0,
+      1, 0, 0, 0};
+   std::unique_ptr<StripePattern> pattern;
+
+   Deserializer des(buf, sizeof(buf));
+   des % pattern;
+   ASSERT_EQ(pattern, nullptr);
+   ASSERT_FALSE(des.good());
+}

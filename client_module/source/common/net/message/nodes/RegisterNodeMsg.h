@@ -6,7 +6,8 @@
 #include <toolkit/BitStore.h>
 
 // Request compat flag: client supports registration rejections
-#define REGISTERNODEMSG_COMPATFLAG_CLIENT_SUPPORTS_REGREJ  1
+#define REGISTERNODEMSG_COMPATFLAG_CLIENT_SUPPORTS_REGREJ   1
+#define REGISTERNODEMSG_COMPATFLAG_NODE_HAS_HEARTBEAT_PATCH 2
 
 struct RegisterNodeMsg;
 typedef struct RegisterNodeMsg RegisterNodeMsg;
@@ -50,6 +51,8 @@ void RegisterNodeMsg_init(RegisterNodeMsg* this)
    NetMessage_init(&this->netMessage, NETMSGTYPE_RegisterNode, &RegisterNodeMsg_Ops);
    NetMessage_addMsgHeaderCompatFeatureFlag(&this->netMessage,
                                             REGISTERNODEMSG_COMPATFLAG_CLIENT_SUPPORTS_REGREJ);
+   NetMessage_addMsgHeaderCompatFeatureFlag(&this->netMessage,
+                                            REGISTERNODEMSG_COMPATFLAG_NODE_HAS_HEARTBEAT_PATCH);
 }
 
 /**

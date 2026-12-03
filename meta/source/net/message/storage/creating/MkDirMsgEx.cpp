@@ -15,6 +15,14 @@
 
 bool MkDirMsgEx::processIncoming(ResponseContext& ctx)
 {
+   if (!getParentInfo()->hasNonEscapingIDs()
+         || !getCreatedEntryInfo()->hasNonEscapingIDs() )
+   {
+      LOG(GENERAL, WARNING, "Rejecting message with unsafe entry info.",
+            ("from", ctx.peerName()));
+      return false;
+   }
+
    App* app = Program::getApp();
 
    entryID = StorageTk::generateFileID(app->getLocalNode().getNumID());

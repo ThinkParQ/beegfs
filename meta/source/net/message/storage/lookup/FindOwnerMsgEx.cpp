@@ -1,10 +1,18 @@
 #include <program/Program.h>
 #include <common/net/message/storage/lookup/FindOwnerRespMsg.h>
+#include <common/storage/Path.h>
 #include "FindOwnerMsgEx.h"
 
 
 bool FindOwnerMsgEx::processIncoming(ResponseContext& ctx)
 {
+   if (getSearchDepth() && !Path::isNonEscapingPath(getEntryInfo()->getEntryID()) )
+   {
+      LOG(GENERAL, WARNING, "Rejecting message with unsafe entry ID.",
+            ("from", ctx.peerName()), ("id", getEntryInfo()->getEntryID()));
+      return false;
+   }
+
    #ifdef BEEGFS_DEBUG
       const char* logContext = "FindOwnerMsg incoming";
    #endif // BEEGFS_DEBUG
@@ -20,7 +28,7 @@ bool FindOwnerMsgEx::processIncoming(ResponseContext& ctx)
       
       if (rootNodeID)
       {
-         ownerInfo.set(rootNodeID, "", META_ROOTDIR_ID_STR, "/", DirEntryType_DIRECTORY, 0, 0);
+         ownerInfo.set(rootNodeID, "", META_ROOTDIR_ID_STR, "", DirEntryType_DIRECTORY, 0, 0);
          
          if (Program::getApp()->getRootDir()->getIsBuddyMirrored())
             ownerInfo.setBuddyMirroredFlag(true);

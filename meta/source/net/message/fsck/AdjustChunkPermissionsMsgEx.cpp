@@ -3,6 +3,7 @@
 #include <program/Program.h>
 #include <common/net/message/storage/attribs/SetLocalAttrMsg.h>
 #include <common/net/message/storage/attribs/SetLocalAttrRespMsg.h>
+#include <common/storage/Path.h>
 #include <common/storage/striping/Raid0Pattern.h>
 #include <components/worker/SetChunkFileAttribsWork.h>
 
@@ -22,6 +23,13 @@ bool AdjustChunkPermissionsMsgEx::processIncoming(ResponseContext& ctx)
    unsigned errorCount = 0;
 
    unsigned readOutEntries = 0;
+
+   if (!currentContDirID.empty() && !Path::isValidPathComponent(currentContDirID) )
+   {
+      log.log(Log_WARNING, "Rejecting unsafe content directory ID from " + ctx.peerName() + ": "
+         + currentContDirID);
+      return false;
+   }
 
    bool hasNext;
 

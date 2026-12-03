@@ -2,6 +2,7 @@
 
 #include <common/fsck/FsckDirEntry.h>
 #include <common/fsck/FsckFsID.h>
+#include <common/storage/Path.h>
 #include <program/Program.h>
 #include <toolkit/BuddyCommTk.h>
 
@@ -21,6 +22,15 @@ bool RecreateDentriesMsgEx::processIncoming(ResponseContext& ctx)
 
    for ( FsckFsIDListIter iter = fsIDs.begin(); iter != fsIDs.end(); iter++ )
    {
+      if (!Path::isValidPathComponent(iter->getParentDirID() )
+            || !Path::isValidPathComponent(iter->getID() ) )
+      {
+         log.log(Log_WARNING, "Rejecting unsafe fsck ID from " + ctx.peerName()
+            + "; parentID: " + iter->getParentDirID() + "; id: " + iter->getID());
+         failedCreates.push_back(*iter);
+         continue;
+      }
+
       NumNodeID localNodeID = iter->getIsBuddyMirrored()
          ? NumNodeID(app->getMetaBuddyGroupMapper()->getLocalGroupID())
          : app->getLocalNodeNumID();

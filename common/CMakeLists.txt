@@ -358,8 +358,6 @@ add_library(
 	./source/common/logging/Backtrace.h
 	./source/common/components/AbstractDatagramListener.h
 	./source/common/components/ComponentInitException.h
-	./source/common/components/RegistrationDatagramListener.h
-	./source/common/components/RegistrationDatagramListener.cpp
 	./source/common/components/StatsCollector.h
 	./source/common/components/StatsCollector.cpp
 	./source/common/components/TimerQueue.h

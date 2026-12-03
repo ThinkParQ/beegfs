@@ -23,6 +23,13 @@ std::tuple<HashDirLock, FileIDLock> UnlinkLocalFileInodeMsgEx::lock(EntryLockSto
 
 bool UnlinkLocalFileInodeMsgEx::processIncoming(ResponseContext& ctx)
 {
+   if (!getDelEntryInfo()->hasNonEscapingIDs() )
+   {
+      LOG(GENERAL, WARNING, "Rejecting message with unsafe entry info.",
+            ("from", ctx.peerName()));
+      return false;
+   }
+
    rctx = &ctx;
    return BaseType::processIncoming(ctx);
 }

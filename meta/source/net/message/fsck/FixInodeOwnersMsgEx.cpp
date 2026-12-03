@@ -1,6 +1,7 @@
 #include "FixInodeOwnersMsgEx.h"
 
 #include <common/fsck/FsckDirEntry.h>
+#include <common/storage/Path.h>
 #include <program/Program.h>
 #include <toolkit/BuddyCommTk.h>
 
@@ -18,6 +19,14 @@ bool FixInodeOwnersMsgEx::processIncoming(ResponseContext& ctx)
    {
       const std::string& entryID = iter->getID();
       NumNodeID ownerNodeID = iter->getOwnerNodeID();
+
+      if (!Path::isValidPathComponent(entryID) )
+      {
+         LOG(GENERAL, WARNING, "Rejecting unsafe fsck dir inode.", ("from", ctx.peerName()),
+               ("id", entryID));
+         failedInodes.push_back(*iter);
+         continue;
+      }
 
       FileIDLock lock;
 

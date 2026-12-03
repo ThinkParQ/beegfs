@@ -1,6 +1,7 @@
 #pragma once
 
 #include <common/storage/Metadata.h>
+#include <common/storage/Path.h>
 #include <common/storage/StorageDefinitions.h>
 #include <common/storage/StorageErrors.h>
 #include <common/Common.h>
@@ -251,6 +252,13 @@ class DirEntry
       const std::string& getID()
       {
          return this->dentryDiskData.getEntryID();
+      }
+
+      bool hasNonEscapingIDs()
+      {
+         return Path::isNonEscapingPath(getID() )
+            && Path::isNonEscapingPath(inodeData.getEntryID() )
+            && Path::isNonEscapingPath(inodeData.getOrigParentEntryID() );
       }
 
       /**

@@ -222,6 +222,14 @@ RenameV2Locks RenameV2MsgEx::lock(EntryLockStore& store)
 
 bool RenameV2MsgEx::processIncoming(ResponseContext& ctx)
 {
+   if (!getFromDirInfo()->hasNonEscapingIDs()
+         || !getToDirInfo()->hasNonEscapingIDs() )
+   {
+      LOG(GENERAL, WARNING, "Rejecting message with unsafe entry info.",
+            ("from", ctx.peerName()));
+      return false;
+   }
+
    LOG_DEBUG(__func__, Log_DEBUG, "FromDirID: " + getFromDirInfo()->getEntryID() + "; "
       "oldName: '" + getOldName() + "'; "
       "ToDirID: " + getToDirInfo()->getEntryID() + "; "
@@ -682,6 +690,12 @@ FhgfsOpsErr RenameV2MsgEx::remoteFileInsertAndUnlink(EntryInfo* fromFileInfo, En
             if(unlikely(!des.good()))
             { // deserialization of received inode failed (should never happen)
                log.logErr("Failed to deserialize unlinked file inode. nodeID: " + toNodeID.str() );
+               delete(toUnlinkInode);
+            }
+            else if (!toUnlinkInode->hasNonEscapingIDs() )
+            {
+               log.logErr("Refusing unlinked file inode with unsafe IDs. nodeID: "
+                  + toNodeID.str() + "; entryID: " + toUnlinkInode->getEntryID() );
                delete(toUnlinkInode);
             }
             else if (toUnlinkInode->getIsInlined())

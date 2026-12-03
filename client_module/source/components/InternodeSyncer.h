@@ -61,10 +61,10 @@ extern void __InternodeSyncer_run(Thread* this);
 
 extern void __InternodeSyncer_signalMgmtInitDone(InternodeSyncer* this);
 extern void __InternodeSyncer_mgmtInit(InternodeSyncer* this);
-extern bool __InternodeSyncer_waitForMgmtHeartbeat(InternodeSyncer* this);
+extern bool __InternodeSyncer_downloadMgmtNode(InternodeSyncer* this);
 
 extern bool __InternodeSyncer_registerNode(InternodeSyncer* this);
-extern void __InternodeSyncer_reregisterNode(InternodeSyncer* this);
+extern bool __InternodeSyncer_sendRegisterNode(InternodeSyncer* this);
 extern bool __InternodeSyncer_unregisterNode(InternodeSyncer* this);
 
 extern void __InternodeSyncer_downloadAndSyncNodes(InternodeSyncer* this);
@@ -100,6 +100,8 @@ extern bool __InternodeSyncer_checkNetwork(InternodeSyncer* this);
 // getters & setters
 static inline void InternodeSyncer_setForceTargetStatesUpdate(InternodeSyncer* this);
 static inline bool InternodeSyncer_getAndResetForceTargetStatesUpdate(InternodeSyncer* this);
+static inline void InternodeSyncer_setForceNodesSync(InternodeSyncer* this);
+static inline bool InternodeSyncer_getAndResetForceNodesSync(InternodeSyncer* this);
 extern size_t InternodeSyncer_getDelayedCloseQueueSize(InternodeSyncer* this);
 extern size_t InternodeSyncer_getDelayedEntryUnlockQueueSize(InternodeSyncer* this);
 extern size_t InternodeSyncer_getDelayedRangeUnlockQueueSize(InternodeSyncer* this);
@@ -154,8 +156,6 @@ struct InternodeSyncer
    App* app;
    Config* cfg;
 
-   DatagramListener* dgramLis;
-
    NodeStoreEx* mgmtNodes;
    NodeStoreEx* metaNodes;
    NodeStoreEx* storageNodes;
@@ -184,6 +184,9 @@ struct InternodeSyncer
    PointerList delayedRangeUnlockQueue; /* remove from head, add to tail (important, because we
       rely on validity of an iterator even when a new entry was added) */
    Mutex forceTargetStatesUpdateMutex; // for forceTargetStates
+
+   bool forceNodesSync;
+   Mutex forceNodesSyncMutex;
 };
 
 
@@ -206,6 +209,29 @@ bool InternodeSyncer_getAndResetForceTargetStatesUpdate(InternodeSyncer* this)
    this->forceTargetStatesUpdate = false;
 
    Mutex_unlock(&this->forceTargetStatesUpdateMutex); // U N L O C K
+
+   return retVal;
+}
+
+void InternodeSyncer_setForceNodesSync(InternodeSyncer* this)
+{
+   Mutex_lock(&this->forceNodesSyncMutex); // L O C K
+
+   this->forceNodesSync = true;
+
+   Mutex_unlock(&this->forceNodesSyncMutex); // U N L O C K
+}
+
+bool InternodeSyncer_getAndResetForceNodesSync(InternodeSyncer* this)
+{
+   bool retVal;
+
+   Mutex_lock(&this->forceNodesSyncMutex); // L O C K
+
+   retVal = this->forceNodesSync;
+   this->forceNodesSync = false;
+
+   Mutex_unlock(&this->forceNodesSyncMutex); // U N L O C K
 
    return retVal;
 }

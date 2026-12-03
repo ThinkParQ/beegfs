@@ -3,6 +3,7 @@
 #include <common/storage/striping/StripePattern.h>
 #include <common/storage/RemoteStorageTarget.h>
 #include <common/storage/Metadata.h>
+#include <common/storage/Path.h>
 #include <common/storage/StorageDefinitions.h>
 #include <common/storage/StorageErrors.h>
 #include <common/threading/UniqueRWLock.h>
@@ -427,6 +428,11 @@ class DirInode
       /**
        * Note: Initial means for newly created objects (=> unlocked, unpersistent)
        */
+      bool hasNonEscapingIDs() const
+      {
+         return Path::isNonEscapingPath(id) && Path::isNonEscapingPath(parentDirID);
+      }
+
       void setParentInfoInitial(const std::string& parentDirID, NumNodeID parentNodeID)
       {
          this->parentDirID = parentDirID;

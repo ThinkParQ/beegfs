@@ -331,6 +331,28 @@ class StorageTk
       }
 
 
+      static bool isValidChunkPathInput(const PathInfo* pathInfo, const std::string& entryID)
+      {
+         if (!Path::isValidPathComponent(entryID) )
+            return false;
+
+         if (!pathInfo || !pathInfo->hasOrigFeature() )
+            return true;
+
+         const std::string& origParentID = pathInfo->getOrigParentEntryID();
+         if (!Path::isValidPathComponent(origParentID) )
+            return false;
+
+         std::string timeStamp;
+         StringTk::timeStampFromEntryID(origParentID, timeStamp);
+
+         std::string yearMonthStr;
+         std::string dayChar;
+         timeStampToPath(timeStamp, yearMonthStr, dayChar);
+
+         return Path::isValidPathComponent(yearMonthStr) && Path::isValidPathComponent(dayChar);
+      }
+
       /**
        * Get complete path to entryID for chunk files.
        *

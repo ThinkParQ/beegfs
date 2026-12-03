@@ -1,3 +1,4 @@
+#include <common/storage/Path.h>
 #include <program/Program.h>
 #include <toolkit/StorageTkEx.h>
 #include "DirEntryStore.h"
@@ -201,6 +202,14 @@ FhgfsOpsErr DirEntryStore::makeEntryUnlocked(DirEntry* entry)
    const std::string& dirEntryPath = getDirEntryPathUnlocked();
    const char* logContext = "make meta dir-entry";
 
+   if (!Path::isValidPathComponent(entry->getName() )
+         || !Path::isValidPathComponent(entry->getID() ) )
+   {
+      LogContext(logContext).log(Log_WARNING, "Rejecting unsafe dentry; name: " + entry->getName()
+         + "; id: " + entry->getID() );
+      return FhgfsOpsErr_INVAL;
+   }
+
    FhgfsOpsErr mkRes = entry->storeInitialDirEntry(dirEntryPath);
 
    if (unlikely(mkRes != FhgfsOpsErr_SUCCESS) && mkRes != FhgfsOpsErr_EXISTS)
@@ -231,6 +240,12 @@ FhgfsOpsErr DirEntryStore::linkInodeToDirUnlocked(const std::string& inodePath,
 {
    const char* logContext = "make meta dir-entry";
    FhgfsOpsErr retVal = FhgfsOpsErr_SUCCESS;
+
+   if (!Path::isValidPathComponent(fileName) )
+   {
+      LogContext(logContext).log(Log_WARNING, "Rejecting unsafe dentry name: " + fileName);
+      return FhgfsOpsErr_INVAL;
+   }
 
    std::string dirEntryPath = getDirEntryPathUnlocked() + '/' + fileName;
 
@@ -295,6 +310,9 @@ FhgfsOpsErr DirEntryStore::removeDirUnlocked(const std::string& entryName, DirEn
 {
    SAFE_ASSIGN(outDirEntry, NULL);
 
+   if (!Path::isValidPathComponent(entryName) )
+      return FhgfsOpsErr_PATHNOTEXISTS;
+
    DirEntry* entry = DirEntry::createFromFile(getDirEntryPathUnlocked(), entryName);
    if(!entry)
       return FhgfsOpsErr_PATHNOTEXISTS;
@@ -333,6 +351,9 @@ FhgfsOpsErr DirEntryStore::removeDirUnlocked(const std::string& entryName, DirEn
 FhgfsOpsErr DirEntryStore::unlinkDirEntryUnlocked(const std::string& entryName, DirEntry* entry,
    unsigned unlinkTypeFlags)
 {
+   if ((unlinkTypeFlags & DirEntry_UNLINK_FILENAME) && !Path::isValidPathComponent(entryName) )
+      return FhgfsOpsErr_PATHNOTEXISTS;
+
    FhgfsOpsErr delErr = DirEntry::removeFileDentry(getDirEntryPathUnlocked(), entry->getID(),
       entryName, unlinkTypeFlags, entry->getIsBuddyMirrored());
 
@@ -351,6 +372,13 @@ FhgfsOpsErr DirEntryStore::linkEntryInDir(const std::string& fromEntryName,
    const std::string& toEntryName)
 {
    const char *logContext = "DirEntryStore renameEntry";
+
+   if (!Path::isValidPathComponent(fromEntryName) || !Path::isValidPathComponent(toEntryName) )
+   {
+      LogContext(logContext).log(Log_WARNING, "Rejecting unsafe dentry link; from: " + fromEntryName
+         + " to: " + toEntryName);
+      return FhgfsOpsErr_INVAL;
+   }
 
    SafeRWLock safeLock(&rwlock, SafeRWLock_WRITE);
 
@@ -394,6 +422,13 @@ FhgfsOpsErr DirEntryStore::renameEntry(const std::string& fromEntryName,
    const std::string& toEntryName)
 {
    const char *logContext = "DirEntryStore renameEntry";
+
+   if (!Path::isValidPathComponent(fromEntryName) || !Path::isValidPathComponent(toEntryName) )
+   {
+      LogContext(logContext).log(Log_WARNING, "Rejecting unsafe dentry rename; from: "
+         + fromEntryName + " to: " + toEntryName);
+      return FhgfsOpsErr_INVAL;
+   }
 
    SafeRWLock safeLock(&rwlock, SafeRWLock_WRITE);
 
@@ -711,6 +746,9 @@ bool DirEntryStore::exists(const std::string& entryName)
 
 bool DirEntryStore::existsUnlocked(const std::string& entryName)
 {
+   if (!Path::isValidPathComponent(entryName) )
+      return false;
+
    bool existsRes = false;
    std::string filepath = getDirEntryPathUnlocked() + "/" + entryName;
    struct stat statBuf;

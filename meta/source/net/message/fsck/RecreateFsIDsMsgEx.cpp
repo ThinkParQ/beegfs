@@ -1,6 +1,7 @@
 #include "RecreateFsIDsMsgEx.h"
 
 #include <common/fsck/FsckDirEntry.h>
+#include <common/storage/Path.h>
 #include <program/Program.h>
 #include <toolkit/BuddyCommTk.h>
 
@@ -18,6 +19,15 @@ bool RecreateFsIDsMsgEx::processIncoming(ResponseContext& ctx)
       const std::string& parentID = iter->getParentDirID();
       const std::string& entryName = iter->getName();
       const std::string& entryID = iter->getID();
+
+      if (!Path::isValidPathComponent(parentID) || !Path::isValidPathComponent(entryName)
+            || !Path::isValidPathComponent(entryID) )
+      {
+         log.log(Log_WARNING, "Rejecting unsafe fsck dentry from " + ctx.peerName()
+            + "; parentID: " + parentID + "; name: " + entryName + "; id: " + entryID);
+         failedEntries.push_back(*iter);
+         continue;
+      }
 
       std::string dirEntryPath = MetaStorageTk::getMetaDirEntryPath(
             iter->getIsBuddyMirrored()

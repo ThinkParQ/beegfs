@@ -11,6 +11,13 @@
 
 bool SetDirPatternMsgEx::processIncoming(ResponseContext& ctx)
 {
+   if (!getEntryInfo()->hasNonEscapingIDs() )
+   {
+      LOG(GENERAL, WARNING, "Rejecting message with unsafe entry info.",
+            ("from", ctx.peerName()));
+      return false;
+   }
+
    EntryInfo* entryInfo = this->getEntryInfo();
 
    LOG_DEBUG("SetDirPatternMsgEx::processIncoming", Log_SPAM,

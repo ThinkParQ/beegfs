@@ -21,17 +21,22 @@ bool SetLocalAttrMsgEx::processIncoming(ResponseContext& ctx)
    const SettableFileAttribs* attribs = getAttribs();
    int validAttribs = getValidAttribs();
 
-   uint16_t targetID;
+   uint16_t targetID = getTargetID();
    bool chunkLocked = false;
    int targetFD;
    FhgfsOpsErr clientErrRes = FhgfsOpsErr_SUCCESS;
    DynamicFileAttribs currentDynAttribs(0, 0, 0, 0, 0);
    StorageTarget* target;
 
+   if (!StorageTk::isValidChunkPathInput(getPathInfo(), getEntryID() ) )
+   {
+      LogContext(logContext).log(Log_WARNING,
+         std::string("Rejecting unsafe chunk entryID: ") + getEntryID() );
+      clientErrRes = FhgfsOpsErr_INVAL;
+      goto send_response;
+   }
+
    // select the right targetID
-
-   targetID = getTargetID();
-
    if(isMsgHeaderFeatureFlagSet(SETLOCALATTRMSG_FLAG_BUDDYMIRROR) )
    { // given targetID refers to a buddy mirror group
       MirrorBuddyGroupMapper* mirrorBuddies = app->getMirrorBuddyGroupMapper();

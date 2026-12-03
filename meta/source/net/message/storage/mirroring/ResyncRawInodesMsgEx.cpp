@@ -5,6 +5,7 @@
 #include <app/App.h>
 #include <components/buddyresyncer/SyncCandidate.h>
 #include <net/message/storage/mirroring/SetMetadataMirroringMsgEx.h>
+#include <common/storage/Path.h>
 #include <net/msghelpers/MsgHelperXAttr.h>
 #include <program/Program.h>
 #include <toolkit/XAttrTk.h>
@@ -27,6 +28,12 @@ FhgfsOpsErr ResyncRawInodesMsgEx::resyncStream(ResponseContext& ctx)
    {
       LOG(MIRRORING, ERR, "Primary has indicated xattr resync, but xattrs are disabled in config.");
       return FhgfsOpsErr_NOTSUPP;
+   }
+
+   if (!basePath.empty() && !Path::isValidRelativePath(basePath.str() ) )
+   {
+      LOG(MIRRORING, ERR, "Rejecting unsafe resync base path.", basePath);
+      return FhgfsOpsErr_INVAL;
    }
 
    const auto& rootInfo = Program::getApp()->getMetaRoot();
@@ -104,6 +111,13 @@ FhgfsOpsErr ResyncRawInodesMsgEx::resyncSingle(ResponseContext& ctx)
    {
       LOG(MIRRORING, ERR, "Received bad data from primary.");
       return FhgfsOpsErr_INTERNAL;
+   }
+
+   if (!Path::isValidRelativePath(relPath) )
+   {
+      LOG(MIRRORING, ERR, "Rejecting unsafe resync relative path.", relPath);
+      ctx.sendResponse(ResyncRawInodesRespMsg(FhgfsOpsErr_INVAL) );
+      return FhgfsOpsErr_INVAL;
    }
 
    if (wholeDirectory)
@@ -255,6 +269,12 @@ FhgfsOpsErr ResyncRawInodesMsgEx::resyncDentry(ResponseContext& ctx, const Path&
    {
       LOG(MIRRORING, ERR, "Received bad data from primary.");
       return FhgfsOpsErr_INTERNAL;
+   }
+
+   if (!isDeletion && !Path::isValidPathComponent(targetID) )
+   {
+      LOG(MIRRORING, ERR, "Rejecting unsafe dentry link target.", path, targetID);
+      return FhgfsOpsErr_INVAL;
    }
 
    const FhgfsOpsErr rmRes = Program::getApp()->getMetaStore()->unlinkRawMetadata(

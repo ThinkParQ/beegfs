@@ -1,4 +1,3 @@
-#include <common/components/RegistrationDatagramListener.h>
 #include <program/Program.h>
 
 #include <toolkit/FsckTkEx.h>
@@ -441,29 +440,14 @@ bool App::waitForMgmtNode()
    const unsigned waitTimeoutMS = 0; // infinite wait
    const unsigned nameResolutionRetries = 3;
 
-   // choose a random udp port here
-   unsigned udpListenPort = 0;
-   unsigned udpMgmtdPort = cfg->getConnMgmtdPort();
+   unsigned mgmtdPort = cfg->getConnMgmtdPort();
    std::string mgmtdHost = cfg->getSysMgmtdHost();
 
-   RegistrationDatagramListener regDGramLis(&this->netFilter, this->localNicList, this->ackStore,
-      udpListenPort, this->cfg->getConnRestrictOutboundInterfaces());
-
-   regDGramLis.start();
-
    log->log(Log_CRITICAL, "Waiting for beegfs-mgmtd@" +
-      mgmtdHost + ":" + StringTk::uintToStr(udpMgmtdPort) + "...");
+      mgmtdHost + ":" + StringTk::uintToStr(mgmtdPort) + "...");
 
-   bool gotMgmtd = NodesTk::waitForMgmtHeartbeat(
-         this, &regDGramLis, this->mgmtNodes, mgmtdHost, udpMgmtdPort, waitTimeoutMS,
-         nameResolutionRetries);
-
-   regDGramLis.selfTerminate();
-   regDGramLis.sendDummyToSelfUDP(); // for faster termination
-
-   regDGramLis.join();
-
-   return gotMgmtd;
+   return NodesTk::waitForMgmtNode(this, mgmtNodes, mgmtdHost, mgmtdPort, cfg->getConnAuthHash(),
+      netMessageFactory, localNicList, waitTimeoutMS, nameResolutionRetries);
 }
 
 void App::updateLocalNicList(NicAddressList& localNicList)

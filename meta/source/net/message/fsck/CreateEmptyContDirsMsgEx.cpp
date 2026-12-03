@@ -1,4 +1,5 @@
 #include "CreateEmptyContDirsMsgEx.h"
+#include <common/storage/Path.h>
 #include <program/Program.h>
 #include <toolkit/BuddyCommTk.h>
 
@@ -15,6 +16,13 @@ bool CreateEmptyContDirsMsgEx::processIncoming(ResponseContext& ctx)
    {
       const std::string& dirID = std::get<0>(*iter);
       const bool isBuddyMirrored = std::get<1>(*iter);
+
+      if (!Path::isValidPathComponent(dirID) )
+      {
+         LOG(GENERAL, WARNING, "Rejecting unsafe directory ID.", ("peer", ctx.peerName()), dirID);
+         failedIDs.push_back(dirID);
+         continue;
+      }
 
       std::string contentsDirStr = MetaStorageTk::getMetaDirEntryPath(
             isBuddyMirrored

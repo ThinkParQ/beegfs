@@ -1,7 +1,6 @@
 #include <common/nodes/Node.h>
 #include <components/DatagramListener.h>
-#include <components/InvalReader.h>
-#include <nodes/NodeStoreEx.h>
+#include <components/InternodeSyncer.h>
 #include <common/toolkit/SocketTk.h>
 #include <common/net/msghelpers/MsgHelperAck.h>
 
@@ -59,7 +58,7 @@ bool __RemoveNodeMsgEx_processIncoming(NetMessage* this, struct App* app,
    RemoveNodeMsgEx* thisCast = (RemoveNodeMsgEx*)this;
 
    NodeType nodeType = (NodeType)RemoveNodeMsgEx_getNodeType(thisCast);
-   NumNodeID nodeID = RemoveNodeMsgEx_getNodeNumID(thisCast);
+   InternodeSyncer* internodeSyncer = App_getInternodeSyncer(app);
 
    RemoveNodeRespMsg respMsg;
    unsigned respLen;
@@ -68,24 +67,13 @@ bool __RemoveNodeMsgEx_processIncoming(NetMessage* this, struct App* app,
 
    LOG_DEBUG_FORMATTED(log, Log_DEBUG, logContext,
       "Received a RemoveNodeMsg from: %s; Node: %s %hu",
-      Socket_formatAddrOrPeername(fromAddr, sock), Node_nodeTypeToStr(nodeType), nodeID.value);
+      Socket_formatAddrOrPeername(fromAddr, sock), Node_nodeTypeToStr(nodeType),
+      RemoveNodeMsgEx_getNodeNumID(thisCast).value);
 
-   if(nodeType == NODETYPE_Meta)
+   if (nodeType == NODETYPE_Meta || nodeType == NODETYPE_Storage)
    {
-      NodeStoreEx* nodes = App_getMetaNodes(app);
-      if(NodeStoreEx_deleteNode(nodes, nodeID) )
-         Logger_logFormatted(log, Log_WARNING, logContext, "Removed metadata node: %hu", nodeID.value);
-      if (app->invalReader)
-      {
-         InvalReader_stopMetaThread(app->invalReader, nodeID);
-      }
-   }
-   else
-   if(nodeType == NODETYPE_Storage)
-   {
-      NodeStoreEx* nodes = App_getStorageNodes(app);
-      if(NodeStoreEx_deleteNode(nodes, nodeID) )
-         Logger_logFormatted(log, Log_WARNING, logContext, "Removed storage node: %hu", nodeID.value);
+      if (internodeSyncer)
+         InternodeSyncer_setForceNodesSync(internodeSyncer);
    }
    else
    { // should never happen

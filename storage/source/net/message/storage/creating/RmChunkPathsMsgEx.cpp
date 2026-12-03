@@ -1,4 +1,5 @@
 #include <common/net/message/storage/creating/RmChunkPathsRespMsg.h>
+#include <common/storage/Path.h>
 #include <toolkit/StorageTkEx.h>
 #include <program/Program.h>
 
@@ -31,6 +32,14 @@ bool RmChunkPathsMsgEx::processIncoming(ResponseContext& ctx)
          : *target->getChunkFD();
       for(StringListIter iter = relativePaths.begin(); iter != relativePaths.end(); iter++)
       {
+         if (!Path::isValidRelativePath(*iter) )
+         {
+            LogContext(logContext).log(Log_WARNING,
+               "Rejecting unsafe path from " + ctx.peerName() + ": " + *iter);
+            failedPaths.push_back(*iter);
+            continue;
+         }
+
          // remove chunk
          int unlinkRes = unlinkat(targetFD, (*iter).c_str(), 0);
 

@@ -1,5 +1,6 @@
 #include "FindLinkOwnerMsgEx.h"
 
+#include <common/storage/Path.h>
 #include <program/Program.h>
 
 bool FindLinkOwnerMsgEx::processIncoming(ResponseContext& ctx)
@@ -13,6 +14,14 @@ bool FindLinkOwnerMsgEx::processIncoming(ResponseContext& ctx)
 
    MetaFileHandle file;
    DirInode *dir = NULL;
+
+   if (!Path::isNonEscapingPath(entryID) )
+   {
+      LOG(GENERAL, WARNING, "Rejecting unsafe entry ID.", ("from", ctx.peerName()),
+            ("id", entryID));
+      goto send_response;
+   }
+
    // we don't know if the ID belongs to a file or a directory, so we try the file first and if that
    // does not work, we try directory
 

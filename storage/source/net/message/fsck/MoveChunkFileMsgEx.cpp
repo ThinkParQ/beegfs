@@ -1,5 +1,6 @@
 #include "MoveChunkFileMsgEx.h"
 
+#include <common/storage/Path.h>
 #include <program/Program.h>
 
 bool MoveChunkFileMsgEx::processIncoming(ResponseContext& ctx)
@@ -21,6 +22,20 @@ unsigned MoveChunkFileMsgEx::moveChunk()
    bool overwriteExisting = this->getOverwriteExisting();
 
    int renameRes;
+
+   auto isValidChunkDir = [](const std::string& dir)
+   {
+      return dir == "." || Path::isValidRelativePath(dir);
+   };
+
+   if (!isValidChunkDir(oldPath) ||
+       !isValidChunkDir(newPath) ||
+       !Path::isValidPathComponent(chunkName) )
+   {
+      LogContext(logContext).log(Log_WARNING, "Rejecting unsafe chunk move; chunkID: " + chunkName
+         + "; oldChunkPath: " + oldPath + "; newChunkPath: " + newPath);
+      return 1;
+   }
 
    std::string moveFrom = oldPath + "/" + chunkName;
    std::string moveTo = newPath + "/" + chunkName;

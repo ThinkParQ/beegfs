@@ -393,6 +393,16 @@ FhgfsOpsErr MetaStore::moveRemoteFileInsert(EntryInfo* fromFileInfo, DirInode& t
          goto outUnlock;
       }
 
+      if (!inode->hasNonEscapingIDs() )
+      {
+         LogContext("File rename").logErr("Refusing remote inode with unsafe IDs: "
+            + inode->getEntryID() );
+         retVal = FhgfsOpsErr_INVAL;
+
+         delete inode;
+         goto outUnlock;
+      }
+
       // ensure that the buddyMirrored flag of the created inode is set correctly. the source could
       // check this as well, but since we already have the destination dir inode, we are in a better
       // position to do this.

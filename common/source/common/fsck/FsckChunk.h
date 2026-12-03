@@ -232,6 +232,11 @@ class FsckChunk
             % obj->groupID
             % obj->buddyGroupID;
       }
+
+      bool hasValidPathComponents() const
+      {
+         return Path::areValidOrEmptyPathComponents({&id});
+      }
 };
 
 template<>

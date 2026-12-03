@@ -5,6 +5,13 @@
 
 bool RmDirEntryMsgEx::processIncoming(ResponseContext& ctx)
 {
+   if (!getParentInfo()->hasNonEscapingIDs() )
+   {
+      LOG(GENERAL, WARNING, "Rejecting message with unsafe entry info.",
+            ("from", ctx.peerName()));
+      return false;
+   }
+
    EntryInfo* parentInfo = getParentInfo();
    std::string entryName = getEntryName();
 

@@ -78,6 +78,12 @@ FhgfsOpsErr SessionLocalFile::openFile(int targetFD, const PathInfo* pathInfo,
       std::string chunkFilePathStr;
       bool hasOrigFeature = pathInfo->hasOrigFeature();
 
+      if (!StorageTk::isValidChunkPathInput(pathInfo, entryID) )
+      {
+         LogContext(__func__).log(Log_WARNING, "Rejecting unsafe chunk entryID: " + entryID);
+         return FhgfsOpsErr_INVAL;
+      }
+
       StorageTk::getChunkDirChunkFilePath(pathInfo, entryID, hasOrigFeature, chunkDirPath,
          chunkFilePathStr);
 

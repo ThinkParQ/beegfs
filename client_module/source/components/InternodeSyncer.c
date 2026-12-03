@@ -15,6 +15,8 @@
 #include "InternodeSyncer.h"
 #include "app/log/Logger.h"
 
+#define INTERNODESYNCER_MGMT_BOOTSTRAP_RECV_TIMEOUT_MS 3000
+
 
 void InternodeSyncer_init(InternodeSyncer* this, App* app)
 {
@@ -22,11 +24,10 @@ void InternodeSyncer_init(InternodeSyncer* this, App* app)
    Thread_init( (Thread*)this, BEEGFS_THREAD_NAME_PREFIX_STR "XNodeSync", __InternodeSyncer_run);
 
    this->forceTargetStatesUpdate = false;
+   this->forceNodesSync = false;
 
    this->app = app;
    this->cfg = App_getConfig(app);
-
-   this->dgramLis = App_getDatagramListener(app);
 
    this->mgmtNodes = App_getMgmtNodes(app);
    this->metaNodes = App_getMetaNodes(app);
@@ -50,6 +51,7 @@ void InternodeSyncer_init(InternodeSyncer* this, App* app)
    PointerList_init(&this->delayedRangeUnlockQueue);
 
    Mutex_init(&this->forceTargetStatesUpdateMutex);
+   Mutex_init(&this->forceNodesSyncMutex);
    Time_init(&this->lastSuccessfulTargetStatesUpdateT);
    this->targetOfflineTimeoutMS = Config_getSysTargetOfflineTimeoutSecs(this->cfg) * 1000;
 }
@@ -111,6 +113,7 @@ void InternodeSyncer_uninit(InternodeSyncer* this)
    Mutex_uninit(&this->delayedRangeUnlockMutex);
 
    Mutex_uninit(&this->forceTargetStatesUpdateMutex);
+   Mutex_uninit(&this->forceNodesSyncMutex);
 
    Mutex_uninit(&this->mgmtInitDoneMutex);
 
@@ -150,10 +153,10 @@ void _InternodeSyncer_requestLoop(InternodeSyncer* this)
    const char* logContext = "Init";
    Logger* log = App_getLogger(this->app);
 
-   const unsigned sleepTimeMS = 5*1000;
+   const unsigned sleepTimeMS = 1*1000;
 
    unsigned mgmtInitIntervalMS = 5000;
-   const unsigned reregisterIntervalMS = 60*1000; /* send heartbeats to mgmt in this interval. must
+   const unsigned reregisterIntervalMS = 60*1000; /* re-register at mgmt in this interval. must
       be a lot lower than tuneClientAutoRemoveMins of mgmt. the value is capped to at least 5
       (or disabled) on mgmt. */
    const unsigned downloadNodesIntervalMS = 180000;
@@ -222,13 +225,14 @@ void _InternodeSyncer_requestLoop(InternodeSyncer* this)
       // re-register
       if(Time_elapsedMS(&lastReregisterT) > reregisterIntervalMS)
       {
-         __InternodeSyncer_reregisterNode(this);
+         __InternodeSyncer_sendRegisterNode(this);
 
          Time_setToNow(&lastReregisterT);
       }
 
       // download & sync nodes
-      if(Time_elapsedMS(&lastDownloadNodesT) > downloadNodesIntervalMS)
+      if(InternodeSyncer_getAndResetForceNodesSync(this)
+            || (Time_elapsedMS(&lastDownloadNodesT) > downloadNodesIntervalMS) )
       {
          __InternodeSyncer_downloadAndSyncNodes(this);
          __InternodeSyncer_downloadAndSyncTargetMappings(this);
@@ -292,7 +296,7 @@ void __InternodeSyncer_mgmtInit(InternodeSyncer* this)
       this->waitForMgmtLogged = true;
    }
 
-   if(!__InternodeSyncer_waitForMgmtHeartbeat(this) ) {
+   if(!__InternodeSyncer_downloadMgmtNode(this) ) {
       Logger_log(log, Log_WARNING, logContext, "Management node didn't respond. Is it up and reachable?");
       return;
    }
@@ -343,57 +347,151 @@ bool InternodeSyncer_waitForMgmtInit(InternodeSyncer* this, int timeoutMS)
    return retVal;
 }
 
-bool __InternodeSyncer_waitForMgmtHeartbeat(InternodeSyncer* this)
+bool __InternodeSyncer_downloadMgmtNode(InternodeSyncer* this)
 {
-   const int waitTimeoutMS = 400;
-   const int numRetries = 1;
-
-   char heartbeatReqBuf[NETMSG_MIN_LENGTH];
-   Thread* thisThread = (Thread*)this;
+   const char* logContext = "Init";
+   Logger* log = App_getLogger(this->app);
+   NoAllocBufferStore* bufStore = App_getMsgBufStore(this->app);
 
    const char* hostname = Config_getSysMgmtdHost(this->cfg);
    unsigned short port = Config_getConnMgmtdPort(this->cfg);
-   struct in6_addr ipAddr;
-   int i;
+
+   NicAddress hostNicAddr = {0};
+   NicAddressList nicList;
+   NicAddressList localNicList;
+   NicListCapabilities localNicCaps;
+   Node* hostNode;
+   Node* mgmtNode;
 
    HeartbeatRequestMsgEx msg;
+   RequestResponseArgs rrArgs;
+   char* respBuf;
+   NetMessage* respMsg;
+   FhgfsOpsErr requestRes;
+   HeartbeatMsgEx* heartbeat;
+   bool result = false;
 
    if(NodeStoreEx_getSize(this->mgmtNodes) )
       return true;
 
+   if (!SocketTk_getHostByAddrStr(hostname, &hostNicAddr.ipAddr) )
+      return false;
 
-   // prepare request message
+   hostNicAddr.nicType = NICADDRTYPE_STANDARD;
+
+   Node_cloneNicList(App_getLocalNode(this->app), &localNicList);
+   NIC_supportedCapabilities(&localNicList, &localNicCaps);
+
+   NicAddressList_init(&nicList);
+   NicAddressList_append(&nicList, &hostNicAddr);
+
+   {
+      Node_InitParams params = {0};
+      params.app = this->app;
+      params.nodeID = hostname;
+      params.nodeType = NODETYPE_Mgmt;
+      params.portTCP = port;
+      params.nicList = &nicList;
+
+      hostNode = Node_construct(&params);
+   }
+
+   NicAddressList_uninit(&nicList);
+
+   NodeConnPool_setLocalNicCaps(Node_getConnPool(hostNode), &localNicCaps);
 
    HeartbeatRequestMsgEx_init(&msg);
-   NetMessage_serialize( (NetMessage*)&msg, heartbeatReqBuf, NETMSG_MIN_LENGTH);
 
+   RequestResponseArgs_prepare(&rrArgs, hostNode, (NetMessage*)&msg, NETMSGTYPE_Heartbeat);
+   rrArgs.recvTimeoutMS = INTERNODESYNCER_MGMT_BOOTSTRAP_RECV_TIMEOUT_MS;
 
-   // resolve name, send message, wait for incoming heartbeat
+   requestRes = MessagingTk_requestResponseWithRRArgs(this->app, &rrArgs);
+   respBuf = rrArgs.outRespBuf;
+   respMsg = rrArgs.outRespMsg;
 
-   if (!SocketTk_getHostByAddrStr(hostname, &ipAddr)) {
-      return false;
-   }
+   Node_put(hostNode);
 
-   for(i=0; (i <= numRetries) && !Thread_getSelfTerminate(thisThread); i++)
+   if (requestRes != FhgfsOpsErr_SUCCESS)
+      goto cleanup_local;
+
+   heartbeat = (HeartbeatMsgEx*)respMsg;
+
+   if (HeartbeatMsgEx_getNodeType(heartbeat) != NODETYPE_Mgmt)
    {
-      int tryTimeoutWarpMS = Random_getNextInRange(-(waitTimeoutMS/4), waitTimeoutMS/4);
-
-      DatagramListener_sendtoIP_kernel(this->dgramLis, heartbeatReqBuf, sizeof heartbeatReqBuf, 0,
-         ipAddr, port);
-
-      if(NodeStoreEx_waitForFirstNode(this->mgmtNodes, waitTimeoutMS + tryTimeoutWarpMS) )
-      {
-         return true; // heartbeat received => we're done
-      }
+      Logger_logErrFormatted(log, logContext,
+         "Host %s:%hu is not a management node (Type: %s)", hostname, port,
+         Node_nodeTypeToStr(HeartbeatMsgEx_getNodeType(heartbeat) ) );
+      goto cleanup_response;
    }
 
-   return false;
+   NicAddressList_init(&nicList);
+   HeartbeatMsgEx_parseNicList(heartbeat, &nicList);
+
+   {
+      Node_InitParams params = {0};
+      params.app = this->app;
+      params.nodeID = HeartbeatMsgEx_getNodeID(heartbeat);
+      params.nodeNumID = HeartbeatMsgEx_getNodeNumID(heartbeat);
+      params.nodeType = NODETYPE_Mgmt;
+      params.portUDP = HeartbeatMsgEx_getPortUDP(heartbeat);
+      params.portTCP = HeartbeatMsgEx_getPortTCP(heartbeat);
+      params.nicList = &nicList;
+
+      mgmtNode = Node_construct(&params);
+   }
+
+   NodeConnPool_setLocalNicCaps(Node_getConnPool(mgmtNode), &localNicCaps);
+
+   NodeStoreEx_addOrUpdateNode(this->mgmtNodes, &mgmtNode);
+   result = true;
+
+   ListTk_kfreeNicAddressListElems(&nicList);
+   NicAddressList_uninit(&nicList);
+
+cleanup_response:
+   NETMESSAGE_FREE(respMsg);
+   NoAllocBufferStore_addBuf(bufStore, respBuf);
+
+cleanup_local:
+   ListTk_kfreeNicAddressListElems(&localNicList);
+   NicAddressList_uninit(&localNicList);
+
+   return result;
 }
 
 /**
- * @return true if an ack was received for the heartbeat, false otherwise
+ * @return true if the mgmtd accepted the registration, false otherwise
  */
 bool __InternodeSyncer_registerNode(InternodeSyncer* this)
+{
+   const char* logContext = "Registration";
+   Logger* log = App_getLogger(this->app);
+
+   if (!NodeStoreEx_getSize(this->mgmtNodes) )
+      return false;
+
+   if (__InternodeSyncer_sendRegisterNode(this) )
+      this->nodeRegistered = true;
+
+   // log registration result
+   if(this->nodeRegistered)
+   {
+      Logger_log(log, Log_NOTICE, logContext, "Node registration successful.");
+      // reset registrationFailureLogged just in case we had set it to cover cases where we
+      // successfully register after initial failure (mgmtd restarts, etc.)
+      this->registrationFailureLogged = false;
+   }
+   else if(!this->registrationFailureLogged)
+   {
+      Logger_log(log, Log_CRITICAL, logContext,
+                 "Node registration failed. Check management log file for details");
+      this->registrationFailureLogged = true;
+   }
+
+   return this->nodeRegistered;
+}
+
+bool __InternodeSyncer_sendRegisterNode(InternodeSyncer* this)
 {
    const char* logContext = "Registration";
    Config* cfg = App_getConfig(this->app);
@@ -413,15 +511,12 @@ bool __InternodeSyncer_registerNode(InternodeSyncer* this)
    NetMessage* respMsg;
    FhgfsOpsErr requestRes;
    RegisterNodeRespMsg* registerResp;
-   bool result;
+   bool result = false;
 
    Node_cloneNicList(localNode, &nicList);
    mgmtNode = NodeStoreEx_referenceFirstNode(this->mgmtNodes);
    if(!mgmtNode)
-   {
-      result = false;
       goto exit;
-   }
 
    Node_copyAlias(localNode, &alias);
    RegisterNodeMsg_initFromNodeData(&msg, alias.buf, localNodeNumID, NODETYPE_Client,
@@ -451,7 +546,7 @@ bool __InternodeSyncer_registerNode(InternodeSyncer* this)
       Config_setConnMgmtdGrpcPort(cfg, RegisterNodeRespMsg_getGrpcPort(registerResp));
       App_updateFsUUID(this->app, RegisterNodeRespMsg_getFsUUID(registerResp));
 
-      this->nodeRegistered = true;
+      result = true;
    }
 
    // clean-up
@@ -460,23 +555,6 @@ bool __InternodeSyncer_registerNode(InternodeSyncer* this)
 
 cleanup_request:
    Node_put(mgmtNode);
-
-   // log registration result
-   if(this->nodeRegistered)
-   {
-      Logger_log(log, Log_NOTICE, logContext, "Node registration successful.");
-      // reset registrationFailureLogged just in case we had set it to cover cases where we
-      // successfully register after initial failure (mgmtd restarts, etc.)
-      this->registrationFailureLogged = false;
-   }
-   else if(!this->registrationFailureLogged)
-   {
-      Logger_log(log, Log_CRITICAL, logContext,
-                 "Node registration failed. Check management log file for details");
-      this->registrationFailureLogged = true;
-   }
-
-   result = this->nodeRegistered;
 
 exit:
 
@@ -507,42 +585,6 @@ bool __InternodeSyncer_checkNetwork(InternodeSyncer* this)
       NicAddressList_uninit(&newNicList);
    }
    return result;
-}
-
-/**
- * Note: This just sends a heartbeat to the mgmt node to re-new our existence information
- * (in case the mgmt node assumed our death for some reason like network errors etc.)
- */
-void __InternodeSyncer_reregisterNode(InternodeSyncer* this)
-{
-   Node* mgmtNode;
-
-   Node* localNode = App_getLocalNode(this->app);
-   NodeString alias;
-   NumNodeID localNodeNumID = Node_getNumID(localNode);
-   NicAddressList nicList;
-
-   HeartbeatMsgEx msg;
-
-   Node_cloneNicList(localNode, &nicList);
-
-   mgmtNode = NodeStoreEx_referenceFirstNode(this->mgmtNodes);
-   if(!mgmtNode)
-      goto exit;
-
-   Node_copyAlias(localNode, &alias);
-   HeartbeatMsgEx_initFromNodeData(&msg, alias.buf, localNodeNumID, NODETYPE_Client, &nicList);
-   HeartbeatMsgEx_setPorts(&msg, Config_getConnClientPort(this->cfg), 0);
-
-   DatagramListener_sendMsgToNode(this->dgramLis, mgmtNode, (NetMessage*)&msg);
-
-   Node_put(mgmtNode);
-
-exit:
-
-   ListTk_kfreeNicAddressListElems(&nicList);
-   NicAddressList_uninit(&nicList);
-
 }
 
 /**

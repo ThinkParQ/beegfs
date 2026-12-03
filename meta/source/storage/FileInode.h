@@ -4,6 +4,7 @@
 #include <common/storage/RemoteStorageTarget.h>
 #include <common/storage/StorageDefinitions.h>
 #include <common/storage/StorageErrors.h>
+#include <common/storage/Path.h>
 #include <common/storage/PathInfo.h>
 #include <common/storage/StatData.h>
 #include <common/storage/striping/ChunkFileInfo.h>
@@ -1006,6 +1007,12 @@ class FileInode
          UniqueRWLock lock(rwlock, SafeRWLock_WRITE);
 
          return inodeDiskData.getMetaVersion();
+      }
+
+      bool hasNonEscapingIDs()
+      {
+         return Path::isNonEscapingPath(inodeDiskData.getEntryID() )
+            && Path::isNonEscapingPath(inodeDiskData.getOrigParentEntryID() );
       }
 
 

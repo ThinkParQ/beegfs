@@ -1,6 +1,7 @@
 #include "UpdateFileAttribsMsgEx.h"
 
 #include <net/msghelpers/MsgHelperStat.h>
+#include <common/storage/Path.h>
 #include <program/Program.h>
 #include <toolkit/BuddyCommTk.h>
 
@@ -16,6 +17,15 @@ bool UpdateFileAttribsMsgEx::processIncoming(ResponseContext& ctx)
 
    for (FsckFileInodeListIter iter = inodes.begin(); iter != inodes.end(); iter++)
    {
+      if (!Path::isValidPathComponent(iter->getID() )
+            || !Path::isNonEscapingPath(iter->getParentDirID() ) )
+      {
+         LOG(GENERAL, WARNING, "Rejecting unsafe fsck file inode.", ("from", ctx.peerName()),
+               ("parentID", iter->getParentDirID()), ("id", iter->getID()));
+         failedInodes.push_back(*iter);
+         continue;
+      }
+
       // create an EntryInfo object (NOTE: dummy fileName)
       EntryInfo entryInfo(iter->getSaveNodeID(), iter->getParentDirID(), iter->getID(), "",
             DirEntryType_REGULARFILE,
