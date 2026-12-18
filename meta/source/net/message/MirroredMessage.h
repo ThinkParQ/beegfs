@@ -154,7 +154,7 @@ class MirroredMessage : public BaseT
       template<typename ResponseT>
       void earlyComplete(NetMessage::ResponseContext& ctx, ResponseT&& state)
       {
-         finishOperation(ctx, boost::make_unique<ResponseT>(std::move(state)));
+         finishOperation(ctx, std::make_unique<ResponseT>(std::move(state)));
 
          Socket* sock = ctx.getSocket();
          IncomingPreprocessedMsgWork::releaseSocket(Program::getApp(), &sock, this);

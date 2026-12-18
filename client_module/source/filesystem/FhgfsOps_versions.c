@@ -72,6 +72,11 @@
             break;
 
          case BEEGFS_NFS4ACL_RESOLVE_ERROR:
+            /* The ACL fetch went by our cached entryID, which is now gone (deleted+recreated elsewhere
+             * with a new entryID). Return ESTALE so the VFS retries with LOOKUP_REVAL and re-resolves,
+             * like FhgfsOps_open does for PATHNOTEXISTS. */
+            if (rc == -ENOENT)
+               rc = -ESTALE;
             return rc;
 
          default:

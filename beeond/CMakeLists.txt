@@ -1,11 +1,10 @@
 install(
-	PROGRAMS "beegfs-ondemand-stoplocal" "beeond-lib"
-	DESTINATION "usr/share/beeond"
-	COMPONENT "beeond"
+  PROGRAMS "scripts/lib/beegfs-ondemand-stoplocal" "scripts/lib/beeond-lib"
+  DESTINATION "opt/beegfs/lib"
+  COMPONENT beeond
 )
-
 install(
-	PROGRAMS "beeond" "beeond-cp"
-	DESTINATION "usr/bin"
-	COMPONENT "beeond"
+  PROGRAMS "source/beeond" "source/beeond-cp"
+  DESTINATION "opt/beegfs/sbin"
+  COMPONENT beeond
 )

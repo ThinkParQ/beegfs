@@ -4,6 +4,7 @@
 #include <cmath>
 
 #include <gtest/gtest.h>
+#include <memory>
 
 
 #define TESTBITSTORE_MAX_BITSTORE_SIZE                242
@@ -195,7 +196,7 @@ static void checkSerialization(BitStore* store)
       serialLen = ser.size();
    }
 
-   boost::scoped_array<char> buf(new char[serialLen]);
+   auto buf = std::make_unique<char[]>(serialLen);
 
    unsigned serializationRes;
    {

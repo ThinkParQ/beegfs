@@ -5,7 +5,6 @@ DEB_VERSION = $(shell dpkg-parsechangelog -SVersion)
 BEEGFS_VERSION = $(shell printf '%s\n' '$(DEB_VERSION)' | sed -E 's/^[0-9]+://; s/-[^-]+$$//')
 BEEGFS_MAJOR = $(shell printf '%s\n' '$(BEEGFS_VERSION)' | cut -d. -f1)
 
-BEEGFS_NVFS=1
 DPKG_EXPORT_BUILDFLAGS = 1
 include /usr/share/dpkg/default.mk
 
@@ -13,57 +12,38 @@ ifneq (,$(filter parallel=%,$(DEB_BUILD_OPTIONS)))
 	NUMJOBS = $(patsubst parallel=%,%,$(filter parallel=%,$(DEB_BUILD_OPTIONS)))
 endif
 
-%:
-	dh $@ --parallel --with dkms
+CMAKE_DIR = "cmake"
 
-override_dh_auto_build:
-	make -j$(NUMJOBS) common-all daemons utils
+%:
+	dh $@ --parallel --with dkms --buildsystem=cmake --builddirectory=$(CMAKE_DIR)
+
+override_dh_auto_configure:
+	cmake -S . -B $(CMAKE_DIR) -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_INSTALL_PREFIX=/ -DBEEGFS_VERSION="$(BEEGFS_VERSION)" -DBEEGFS_NVFS=1 -DENABLE_TESTING=0
+
+override_dh_auto_install:
+	# Cmake components
+	# These install everything distribution-independent, e.g. the binaries in /opt/beegfs
+	# Everything that is different between the deb and rpm build and potentially between distros (e.g.
+	# the path to systemd units) is installed below.
+
+	DESTDIR=debian/beegfs-meta cmake --install $(CMAKE_DIR) --component meta
+	DESTDIR=debian/beegfs-mon cmake --install $(CMAKE_DIR) --component mon
+	DESTDIR=debian/beegfs-mon-grafana cmake --install $(CMAKE_DIR) --component mon_grafana
+	DESTDIR=debian/beegfs-storage cmake --install $(CMAKE_DIR) --component storage
+	DESTDIR=debian/beegfs-utils cmake --install $(CMAKE_DIR) --component utils
+	DESTDIR=debian/beeond cmake --install $(CMAKE_DIR) --component beeond
+	DESTDIR=debian/libbeegfs-ib cmake --install $(CMAKE_DIR) --component ib_lib
 
 # no build-runnable tests exist (yet)
 override_dh_auto_test:
 
-# package is split
-override_dh_auto_install:
-
 override_dh_install:
-	@# libbeeggfs-ib
-	install -D common/build/libbeegfs_ib.so \
-		debian/libbeegfs-ib/opt/beegfs/lib/libbeegfs_ib.so
-	@# daemons
-	make -j$(NUMJOBS) DESTDIR=debian/beegfs-meta meta-install
-	make -j$(NUMJOBS) DESTDIR=debian/beegfs-storage storage-install
-	make -j$(NUMJOBS) DESTDIR=debian/beegfs-mon mon-install
-	@# setup scripts
-	install -D storage/build/dist/sbin/beegfs-setup-storage \
-		debian/beegfs-storage/opt/beegfs/sbin/beegfs-setup-storage
-	install -D meta/build/dist/sbin/beegfs-setup-meta \
-		debian/beegfs-meta/opt/beegfs/sbin/beegfs-setup-meta
-	@# daemon configs and defaults
-	install -D -m644 storage/build/dist/etc/default/beegfs-storage \
-		debian/beegfs-storage.default
-	install -D -m644 storage/build/dist/etc/beegfs-storage.conf \
-		debian/beegfs-storage/etc/beegfs/beegfs-storage.conf
-	install -D -m644 meta/build/dist/etc/default/beegfs-meta \
-		debian/beegfs-meta.default
-	install -D -m644 meta/build/dist/etc/beegfs-meta.conf \
-		debian/beegfs-meta/etc/beegfs/beegfs-meta.conf
-	install -D -m644 mon/build/dist/etc/default/beegfs-mon \
-		debian/beegfs-mon.default
-	install -D -m644 mon/build/dist/etc/beegfs-mon.conf \
-		debian/beegfs-mon/etc/beegfs/beegfs-mon.conf
-	install -D -m600 mon/build/dist/etc/beegfs-mon.auth \
-		debian/beegfs-mon/etc/beegfs/beegfs-mon.auth
-	@# mon-grafana
-	mkdir -p debian/beegfs-mon-grafana/opt/beegfs/scripts/grafana
-	cp -a mon/scripts/grafana/* debian/beegfs-mon-grafana/opt/beegfs/scripts/grafana
 	@# utils
-	make -j$(NUMJOBS) DESTDIR=debian/beegfs-utils fsck-install event_listener-install
 	mkdir -p debian/beegfs-utils/sbin
-	cp -a utils/scripts/fsck.beegfs debian/beegfs-utils/sbin
-	mkdir -p debian/beegfs-utils/usr/bin
-	mkdir -p debian/beegfs-utils/opt/beegfs/lib
+	ln -s /opt/beegfs/sbin/beegfs-fsck debian/beegfs-utils/sbin/fsck.beegfs
 	mkdir -p debian/beegfs-utils/usr/sbin
 	ln -s /opt/beegfs/sbin/beegfs-fsck debian/beegfs-utils/usr/sbin/beegfs-fsck
+
 	@# utils-dev
 	mkdir -p debian/beegfs-utils-dev/usr/include
 	cp -a event_listener/include/* debian/beegfs-utils-dev/usr/include/
@@ -73,16 +53,14 @@ override_dh_install:
 	mkdir -p debian/beegfs-utils-dev/usr/share/doc/beegfs-utils-dev/examples/beegfs-event-listener/build
 	cp -a event_listener/build/Makefile \
 		debian/beegfs-utils-dev/usr/share/doc/beegfs-utils-dev/examples/beegfs-event-listener/build/Makefile
+
 	@# beeond
-	mkdir -p debian/beeond/opt/beegfs/lib
-	mkdir -p debian/beeond/opt/beegfs/sbin
+	@# binaries and lib scripts are installed by the beeond cmake component above
 	mkdir -p debian/beeond/usr/bin
 	mkdir -p debian/beeond/etc/beeond
-	install -D beeond/source/beeond debian/beeond/opt/beegfs/sbin/beeond
-	install -D beeond/source/beeond-cp debian/beeond/opt/beegfs/sbin/beeond-cp
-	cp beeond/scripts/lib/* debian/beeond/opt/beegfs/lib/
 	ln -s /opt/beegfs/sbin/beeond debian/beeond/usr/bin/beeond
 	ln -s /opt/beegfs/sbin/beeond-cp debian/beeond/usr/bin/beeond-cp
+
 	@# client
 	make -j$(NUMJOBS) -C client_module/build \
 		RELEASE_PATH=../../debian/beegfs-client/opt/beegfs/src/client \
@@ -148,19 +126,33 @@ override_dh_strip:
 	dh_strip -plibbeegfs-ib      --dbgsym-migration='libbeegfs-ib-dbg (<< $(BEEGFS_VERSION)~)'
 
 # avoid auto-start because default config is not useful
+# avoid auto-restart on upgrade so running daemons are not interrupted
+# (matches RPM behaviour where %post_package is a noop on upgrade).
 override_dh_installinit:
 	for component in storage meta mon; do \
 		cp $$component/build/dist/usr/lib/systemd/system/beegfs-$$component.service debian/; \
 		install -D -m644 $$component/build/dist/usr/lib/systemd/system/beegfs-$$component@.service \
 			debian/beegfs-$$component/lib/systemd/system/beegfs-$$component@.service; \
-		dh_installsystemd -p beegfs-$$component --no-enable --name=beegfs-$$component@ beegfs-$$component@.service; \
 	done
 	cp client_module/build/dist/usr/lib/systemd/system/beegfs-client.service debian/
 	cp client_module/build/dist/usr/lib/systemd/system/beegfs-client@.service debian/
-	dh_installsystemd
 	#
 	dh_installinit -pbeegfs-mon           --no-stop-on-upgrade --no-start -- start 90 2 3 4 5 . stop 90 0 1 6 .
 	dh_installinit -pbeegfs-storage       --no-stop-on-upgrade --no-start -- start 99 2 3 4 5 . stop 99 0 1 6 .
 	dh_installinit -pbeegfs-meta          --no-stop-on-upgrade --no-start -- start 90 2 3 4 5 . stop 90 0 1 6 .
 	dh_installinit -pbeegfs-client        --no-stop-on-upgrade --no-start -- start 99 2 3 4 5 . stop 99 0 1 6 .
 	dh_installinit -pbeegfs-client-compat --no-stop-on-upgrade --no-start -- start 99 2 3 4 5 . stop 99 0 1 6 .
+
+# Override dh's auto-invocation of dh_installsystemd so the postinst does
+# NOT contain the default try-restart/start snippets that would touch a
+# running (or operator-stopped) BeeGFS service on every dpkg configure.
+# Only start and stop-on-upgrade are suppressed here (via --no-start
+# and --no-stop-on-upgrade). daemon-reload is reinstated explicitly in
+# each package's debian/<pkg>.postinst.
+override_dh_installsystemd:
+	for component in storage meta mon; do \
+		dh_installsystemd -p beegfs-$$component --no-enable --no-start --no-stop-on-upgrade \
+			--name=beegfs-$$component@ beegfs-$$component@.service; \
+	done
+	dh_installsystemd --no-start --no-stop-on-upgrade
+

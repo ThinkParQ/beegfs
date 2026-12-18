@@ -224,7 +224,7 @@ FhgfsOpsErr MsgHelperXAttr::StreamXAttrState::streamXattr(Socket* socket) const
 
       uint64_t valueLen = HOST_TO_LE_64(value.size());
       socket->send(&valueLen, sizeof(valueLen), 0);
-      socket->send(&value[0], value.size(), 0);
+      socket->send(value.data(), value.size(), 0);
    }
 
    uint32_t endMark = HOST_TO_LE_32(0);
@@ -267,7 +267,7 @@ FhgfsOpsErr MsgHelperXAttr::StreamXAttrState::readNextXAttr(Socket* socket, std:
       return FhgfsOpsErr_RANGE;
 
    value.resize(valueLen);
-   if (socket->recvExactT(&value[0], valueLen, 0, cfg->getConnMsgShortTimeout()) != ssize_t(valueLen))
+   if (socket->recvExactT(value.data(), valueLen, 0, cfg->getConnMsgShortTimeout()) != ssize_t(valueLen))
       return FhgfsOpsErr_COMMUNICATION;
 
    return FhgfsOpsErr_AGAIN;

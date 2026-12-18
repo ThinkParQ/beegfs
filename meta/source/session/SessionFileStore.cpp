@@ -174,34 +174,6 @@ bool SessionFileStore::removeSession(unsigned sessionID)
 }
 
 /**
- * @return might be NULL if the session is in use
- */
-SessionFile* SessionFileStore::removeAndGetSession(unsigned sessionID)
-{
-   // note: this method is currently unused
-
-   SessionFile* session = NULL;
-
-   const std::lock_guard<Mutex> lock(mutex);
-
-   SessionFileMapIter iter = sessions.find(sessionID);
-   if(iter != sessions.end() )
-   {
-      SessionFileReferencer* sessionRefer = iter->second;
-
-      if(!sessionRefer->getRefCount() )
-      { // no references => allow deletion
-         sessions.erase(iter);
-         sessionRefer->setOwnReferencedObject(false);
-         session = sessionRefer->getReferencedObject();
-         delete(sessionRefer);
-      }
-   }
-
-   return session;
-}
-
-/**
  * Removes all sessions and additionally adds those that had a reference count to the StringList.
  *
  * @outRemovedSessions caller is responsible for clean up of contained objects

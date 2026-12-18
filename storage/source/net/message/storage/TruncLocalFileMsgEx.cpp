@@ -108,6 +108,14 @@ bool TruncLocalFileMsgEx::processIncoming(ResponseContext& ctx)
       StorageTk::getChunkDirChunkFilePath(pathInfo, entryID, hasOrigFeature, chunkDirPath,
          chunkFilePathStr);
 
+      // Serialize against direct-mode RMW in WriteLocalFileMsgEx.
+      // forwardToSecondary may already hold it for resync.
+      if (!chunkLocked)
+      {
+         app->getChunkLockStore()->lockChunk(targetID, getEntryID());
+         chunkLocked = true;
+      }
+
       // truncate file...
 
       clientErrRes = truncFile(targetID, targetFD, &chunkDirPath, chunkFilePathStr, entryID,

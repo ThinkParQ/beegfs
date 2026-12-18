@@ -7,8 +7,6 @@
 #include <program/Program.h>
 #include <app/App.h>
 
-#include <boost/scoped_array.hpp>
-
 SessionStoreResyncer::SessionStoreResyncer(const NumNodeID& buddyNodeID)
  : buddyNodeID(buddyNodeID) {}
 

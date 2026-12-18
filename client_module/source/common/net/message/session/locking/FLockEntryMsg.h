@@ -17,7 +17,7 @@ static inline void FLockEntryMsg_initFromSession(FLockEntryMsg* this, NumNodeID 
    int lockTypeFlags, const char* lockAckID);
 
 // virtual functions
-extern void FLockEntryMsg_serializePayload(NetMessage* this, SerializeCtx* ctx);
+void FLockEntryMsg_serializePayload(NetMessage* this, SerializeCtx* ctx);
 
 
 struct FLockEntryMsg

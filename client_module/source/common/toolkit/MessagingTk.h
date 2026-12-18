@@ -16,30 +16,30 @@
 
 struct Socket;
 
-extern FhgfsOpsErr MessagingTk_requestResponseWithRRArgsSock(App* app,
+FhgfsOpsErr MessagingTk_requestResponseWithRRArgsSock(App* app,
    RequestResponseArgs* rrArgs, Socket* sock);
-extern FhgfsOpsErr MessagingTk_requestResponseKMalloc(App* app, Node* node,
+FhgfsOpsErr MessagingTk_requestResponseKMalloc(App* app, Node* node,
    NetMessage* requestMsg, unsigned respMsgType, char** outRespBuf, NetMessage** outRespMsg);
-extern FhgfsOpsErr MessagingTk_requestResponseSock(App* app, Node* node,
+FhgfsOpsErr MessagingTk_requestResponseSock(App* app, Node* node,
    NetMessage* requestMsg, unsigned respMsgType, char** outRespBuf, NetMessage** outRespMsg,
    Socket* sock);
 
-extern FhgfsOpsErr MessagingTk_requestResponseRetry(App* app, Node* node,
+FhgfsOpsErr MessagingTk_requestResponseRetry(App* app, Node* node,
    NetMessage* requestMsg, unsigned respMsgType, char** outRespBuf, NetMessage** outRespMsg);
 
-extern FhgfsOpsErr MessagingTk_requestResponseNode(App* app,
+FhgfsOpsErr MessagingTk_requestResponseNode(App* app,
    RequestResponseNode* rrNode, RequestResponseArgs* rrArgs);
-extern FhgfsOpsErr MessagingTk_requestResponseNodeRetryAutoIntr(App* app,
+FhgfsOpsErr MessagingTk_requestResponseNodeRetryAutoIntr(App* app,
    RequestResponseNode* rrNode, RequestResponseArgs* rrArgs);
 
 // private
 
-extern FhgfsOpsErr __MessagingTk_requestResponseWithRRArgsComm(App* app,
+FhgfsOpsErr __MessagingTk_requestResponseWithRRArgsComm(App* app,
    RequestResponseArgs* rrArgs, MirrorBuddyGroup* group, bool* wasIndirectCommErr, Socket* sock);
-extern FhgfsOpsErr __MessagingTk_handleGenericResponse(App* app, RequestResponseArgs* rrArgs,
+FhgfsOpsErr __MessagingTk_handleGenericResponse(App* app, RequestResponseArgs* rrArgs,
    MirrorBuddyGroup* group, bool* wasIndirectCommErr);
 
-extern FhgfsOpsErr __MessagingTk_requestResponseNodeRetry(App* app,
+FhgfsOpsErr __MessagingTk_requestResponseNodeRetry(App* app,
    RequestResponseNode* rrNode, RequestResponseArgs* rrArgs);
 
 // inliners

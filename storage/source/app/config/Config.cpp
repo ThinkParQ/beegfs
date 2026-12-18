@@ -2,7 +2,9 @@
 #include <common/toolkit/UnitTk.h>
 #include "Config.h"
 
-#include <../generated/StorageConfigFields.inc>  // bake in data definitions
+#include <functional>
+
+#include STORAGE_CONFIG_DEF_FILE // bake in data definitions
 
 #define CONFIG_DEFAULT_CFGFILENAME "/etc/beegfs/beegfs-storage.conf"
 
@@ -61,6 +63,16 @@ void Config::applyConfigMap(bool enableException, bool addDashes)
       throw InvalidConfigException("Invalid sysTargetOfflineTimeoutSecs value "
             + std::to_string(this->sysTargetOfflineTimeoutSecs) + " (must be at least 30)");
    }
+
+   if (StringTk::strToLower(this->tuneForceWriteDirect) == "off")
+      forceWriteDirectMode = ForceWriteDirectMode::Off;
+   else if (StringTk::strToLower(this->tuneForceWriteDirect) == "auto")
+      forceWriteDirectMode = ForceWriteDirectMode::Auto;
+   else if (StringTk::strToLower(this->tuneForceWriteDirect) == "force")
+      forceWriteDirectMode = ForceWriteDirectMode::Force;
+   else
+      throw InvalidConfigException("Invalid tuneForceWriteDirect value '"
+            + this->tuneForceWriteDirect + "' (expected 'off', 'auto', 'force')");
 }
 
 void Config::initImplicitVals()
@@ -73,15 +85,6 @@ void Config::initImplicitVals()
    AbstractConfig::initInterfacesList(connInterfacesFile, connInterfacesList);
 
    AbstractConfig::initSocketBufferSizes();
-
-   // check if sync_file_range was enabled on a distro that doesn't support it
-   #ifndef CONFIG_DISTRO_HAS_SYNC_FILE_RANGE
-      if(tuneFileWriteSyncSize)
-      {
-         throw InvalidConfigException(
-            "Config option is not supported for this distribution: 'tuneFileWriteSyncSize'");
-      }
-   #endif
 
    // connAuthHash
    AbstractConfig::initConnAuthHash(connAuthFile, &connAuthHash);

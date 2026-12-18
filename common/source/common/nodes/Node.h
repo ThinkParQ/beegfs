@@ -239,10 +239,6 @@ class Node
          }
       };
 
-      static VectorDes inV6Format(std::vector<NodeHandle>& nodes)
-      {
-         return {true, nodes};
-      }
 };
 
 inline Serializer& operator%(Serializer& ser, const std::vector<NodeHandle>& nodes)

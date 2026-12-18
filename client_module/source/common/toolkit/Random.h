@@ -4,7 +4,7 @@
 #include <common/Common.h>
 
 
-extern int Random_getNextInt(void);
-extern int Random_getNextInRange(int min, int max);
+int Random_getNextInt(void);
+int Random_getNextInRange(int min, int max);
 
 #endif /* OPEN_RANDOM_H_ */

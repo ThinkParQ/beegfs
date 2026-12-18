@@ -112,14 +112,6 @@ class OpCounter
       }
 
       /**
-       * Read current counter value.
-       */
-      uint64_t getOpCounter(int operation)
-      {
-         return opCounters[operation].read();
-      }
-
-      /**
        * Just return how many counters we have
        */
       uint64_t getNumCounter()

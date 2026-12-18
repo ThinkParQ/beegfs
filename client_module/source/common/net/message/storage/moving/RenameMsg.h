@@ -8,6 +8,9 @@
 
 #define RENAMEMSG_FLAG_HAS_EVENT       1 /* contains file event logging information */
 
+// ask for the directories' post-op stat data in the response (older metas ignore it)
+#define RENAMEMSG_COMPAT_FLAG_POSTOPSTAT 1
+
 /* This is the RenameMsg class, deserialization is not implemented, as the client is not supposed to
    deserialize the message. There is also only a basic constructor, if a full constructor is
    needed, it can be easily added later on */
@@ -21,7 +24,7 @@ static inline void RenameMsg_initFromEntryInfo(RenameMsg* this, const char* oldN
    unsigned newLen, const EntryInfo* toDirInfo, const struct FileEvent* fileEvent);
 
 // virtual functions
-extern void RenameMsg_serializePayload(NetMessage* this, SerializeCtx* ctx);
+void RenameMsg_serializePayload(NetMessage* this, SerializeCtx* ctx);
 
 
 struct RenameMsg

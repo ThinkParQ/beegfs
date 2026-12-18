@@ -1,7 +1,7 @@
 #ifndef RMDIRRESPMSG_H_
 #define RMDIRRESPMSG_H_
 
-#include <common/net/message/SimpleIntMsg.h>
+#include <common/net/message/PostOpIntMsg.h>
 
 
 struct RmDirRespMsg;
@@ -14,18 +14,18 @@ static inline int RmDirRespMsg_getValue(RmDirRespMsg* this);
 
 struct RmDirRespMsg
 {
-   SimpleIntMsg simpleIntMsg;
+   PostOpIntMsg postOpIntMsg;
 };
 
 
 void RmDirRespMsg_init(RmDirRespMsg* this)
 {
-   SimpleIntMsg_init( (SimpleIntMsg*)this, NETMSGTYPE_RmDirResp);
+   PostOpIntMsg_init( (PostOpIntMsg*)this, NETMSGTYPE_RmDirResp);
 }
 
 int RmDirRespMsg_getValue(RmDirRespMsg* this)
 {
-   return SimpleIntMsg_getValue( (SimpleIntMsg*)this);
+   return PostOpIntMsg_getValue( (PostOpIntMsg*)this);
 }
 
 

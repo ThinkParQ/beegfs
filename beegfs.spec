@@ -59,146 +59,96 @@ Source: beegfs-%{BEEGFS_VERSION}.tar
 Vendor: ThinkParQ GmbH
 BuildRoot: %{_tmppath}/beegfs-root
 Epoch: %{EPOCH}
+BuildRequires: cmake >= 3.16
 
 %description
 
 Distribution of the BeeGFS parallel filesystem.
 
+
+
 %clean
 rm -rf %{buildroot}
+
+
 
 %prep
 %setup -c
 
 %define make_j %{?MAKE_CONCURRENCY:-j %{MAKE_CONCURRENCY}}
 
+%define CMAKE_DIR cmake
+
+
+
 %build
 
-export BEEGFS_VERSION=%{BEEGFS_VERSION}
-export WITHOUT_COMM_DEBUG=1
-export BEEGFS_NVFS=1
+cmake -S . -B %{CMAKE_DIR} -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_INSTALL_PREFIX=/ -DBEEGFS_VERSION="%{BEEGFS_VERSION}" -DBEEGFS_NVFS=1 -DENABLE_TESTING=0
+cmake --build %{CMAKE_DIR} %make_j
 
-make %make_j daemons utils
+
 
 %install
 
 export BEEGFS_VERSION=%{BEEGFS_VERSION}
-export WITHOUT_COMM_DEBUG=1
 
-
-# makefiles need some adjustments still
 mkdir -p \
    ${RPM_BUILD_ROOT}/opt/beegfs/sbin \
    ${RPM_BUILD_ROOT}/opt/beegfs/lib \
+   ${RPM_BUILD_ROOT}/opt/beegfs/scripts/grafana \
+   ${RPM_BUILD_ROOT}/sbin \
    ${RPM_BUILD_ROOT}/usr/bin \
    ${RPM_BUILD_ROOT}/usr/include \
-   ${RPM_BUILD_ROOT}/sbin \
    ${RPM_BUILD_ROOT}/usr/share/doc/beegfs-client-devel/examples/ \
    ${RPM_BUILD_ROOT}/usr/share/doc/beegfs-utils-devel/examples/beegfs-event-listener/build \
    ${RPM_BUILD_ROOT}/usr/share/doc/beegfs-utils-devel/examples/beegfs-event-listener/source \
-   ${RPM_BUILD_ROOT}/etc/bash_completion.d
-
-
-##########
-########## libbeegfs-ib files
-##########
-
-install -D common/build/libbeegfs_ib.so \
-   ${RPM_BUILD_ROOT}/opt/beegfs/lib/libbeegfs_ib.so
-
-install -D debian/copyright ${RPM_BUILD_ROOT}/usr/share/doc/libbeegfs-ib/copyright
-
-##########
-########## daemons, utils
-##########
-
-make DESTDIR=${RPM_BUILD_ROOT} daemons-install utils-install
-
-##########
-########## common directories for extra files
-##########
-mkdir -p \
+   ${RPM_BUILD_ROOT}/etc/bash_completion.d \
    ${RPM_BUILD_ROOT}/etc/beegfs \
    ${RPM_BUILD_ROOT}/etc/beeond \
-   ${RPM_BUILD_ROOT}/etc/init.d \
-   ${RPM_BUILD_ROOT}/opt/beegfs/scripts/grafana
+   ${RPM_BUILD_ROOT}/etc/init.d
 
-##########
-########## meta extra files
-##########
+# We install the core files that are easy to handle using cmake install. Anything extra is done
+# here explicitly.
 
-cp -a meta/build/dist/etc/*.conf ${RPM_BUILD_ROOT}/etc/beegfs
+# libbeegfs-ib
+DESTDIR=${RPM_BUILD_ROOT} cmake --install %{CMAKE_DIR} --component ib_lib
+install -D debian/copyright ${RPM_BUILD_ROOT}/usr/share/doc/libbeegfs-ib/copyright
 
-#install systemd unit description
+# meta
+DESTDIR=${RPM_BUILD_ROOT} cmake --install %{CMAKE_DIR} --component meta
 install -D -m644 meta/build/dist/usr/lib/systemd/system/beegfs-meta.service \
 	${RPM_BUILD_ROOT}/usr/lib/systemd/system/beegfs-meta.service
 install -D -m644 meta/build/dist/usr/lib/systemd/system/beegfs-meta@.service \
 	${RPM_BUILD_ROOT}/usr/lib/systemd/system/beegfs-meta@.service
-
-install -D meta/build/dist/sbin/beegfs-setup-meta \
-	${RPM_BUILD_ROOT}/opt/beegfs/sbin/beegfs-setup-meta
-
-install -D meta/build/dist/etc/default/beegfs-meta ${RPM_BUILD_ROOT}/etc/default/beegfs-meta
-
 install -D debian/copyright ${RPM_BUILD_ROOT}/usr/share/doc/beegfs-meta/copyright
 
-##########
-########## storage extra files
-##########
-
-cp -a storage/build/dist/etc/*.conf ${RPM_BUILD_ROOT}/etc/beegfs/
-
-#install systemd unit description
+# storage
+DESTDIR=${RPM_BUILD_ROOT} cmake --install %{CMAKE_DIR} --component storage
 install -D -m644 storage/build/dist/usr/lib/systemd/system/beegfs-storage.service \
 	${RPM_BUILD_ROOT}/usr/lib/systemd/system/beegfs-storage.service
 install -D -m644 storage/build/dist/usr/lib/systemd/system/beegfs-storage@.service \
 	${RPM_BUILD_ROOT}/usr/lib/systemd/system/beegfs-storage@.service
-
-install -D storage/build/dist/sbin/beegfs-setup-storage \
-	${RPM_BUILD_ROOT}/opt/beegfs/sbin/beegfs-setup-storage
-
-install -D storage/build/dist/etc/default/beegfs-storage ${RPM_BUILD_ROOT}/etc/default/beegfs-storage
-
 install -D debian/copyright ${RPM_BUILD_ROOT}/usr/share/doc/beegfs-storage/copyright
 
-##########
-########## mon extra files
-##########
-
-install -D -m644 mon/build/dist/etc/beegfs-mon.conf ${RPM_BUILD_ROOT}/etc/beegfs
-install -D -m600 mon/build/dist/etc/beegfs-mon.auth ${RPM_BUILD_ROOT}/etc/beegfs
-
-#install systemd unit description
+# mon
+DESTDIR=${RPM_BUILD_ROOT} cmake --install %{CMAKE_DIR} --component mon
 install -D -m644 mon/build/dist/usr/lib/systemd/system/beegfs-mon.service \
 	${RPM_BUILD_ROOT}/usr/lib/systemd/system/beegfs-mon.service
 install -D -m644 mon/build/dist/usr/lib/systemd/system/beegfs-mon@.service \
 	${RPM_BUILD_ROOT}/usr/lib/systemd/system/beegfs-mon@.service
-
-install -D mon/build/dist/etc/default/beegfs-mon ${RPM_BUILD_ROOT}/etc/default/beegfs-mon
-cp -a mon/scripts/grafana/* ${RPM_BUILD_ROOT}/opt/beegfs/scripts/grafana/
-
 install -D debian/copyright ${RPM_BUILD_ROOT}/usr/share/doc/beegfs-mon/copyright
 
-##########
-########## mon-grafana
-##########
-
+# mon-grafana
+DESTDIR=${RPM_BUILD_ROOT} cmake --install %{CMAKE_DIR} --component mon_grafana
 install -D debian/copyright ${RPM_BUILD_ROOT}/usr/share/doc/beegfs-mon-grafana/copyright
 
-##########
-########## utils
-##########
-
-cp -a utils/scripts/fsck.beegfs ${RPM_BUILD_ROOT}/sbin/
-
+# utils
+DESTDIR=${RPM_BUILD_ROOT} cmake --install %{CMAKE_DIR} --component utils
+ln -s /opt/beegfs/sbin/beegfs-fsck ${RPM_BUILD_ROOT}/sbin/fsck.beegfs
 ln -s /opt/beegfs/sbin/beegfs-fsck ${RPM_BUILD_ROOT}/usr/bin/beegfs-fsck
-
 install -D debian/copyright ${RPM_BUILD_ROOT}/usr/share/doc/beegfs-utils/copyright
 
-##########
-########## utils-devel
-##########
-
+# utils-devel
 cp -a event_listener/include/* ${RPM_BUILD_ROOT}/usr/include/
 cp -a event_listener/build/Makefile \
    ${RPM_BUILD_ROOT}/usr/share/doc/beegfs-utils-devel/examples/beegfs-event-listener/build/
@@ -206,11 +156,16 @@ cp -a event_listener/source/beegfs-event-listener.cpp \
 	event_listener/source/beegfs-file-event-log.cpp \
 	event_listener/source/seqpacket-reader-new-protocol.cpp \
    ${RPM_BUILD_ROOT}/usr/share/doc/beegfs-utils-devel/examples/beegfs-event-listener/source/
-
 install -D debian/copyright ${RPM_BUILD_ROOT}/usr/share/doc/beegfs-utils-devel/copyright
 
+# beeond
+DESTDIR=${RPM_BUILD_ROOT} cmake --install %{CMAKE_DIR} --component beeond
+ln -s /opt/beegfs/sbin/beeond ${RPM_BUILD_ROOT}/usr/bin/beeond
+ln -s /opt/beegfs/sbin/beeond-cp ${RPM_BUILD_ROOT}/usr/bin/beeond-cp
+install -D debian/copyright ${RPM_BUILD_ROOT}/usr/share/doc/beeond/copyright
+
 ##########
-########## client
+########## client - not handled by cmake at all
 ##########
 
 make -C client_module/build %make_j \
@@ -218,7 +173,6 @@ make -C client_module/build %make_j \
    prepare_release
 cp client_module/build/dist/etc/*.conf ${RPM_BUILD_ROOT}/etc/beegfs/
 cp client_module/build/dist/etc/beegfs-client-build.mk ${RPM_BUILD_ROOT}/etc/beegfs/beegfs-client-build.mk
-
 
 # compat files
 cp -a ${RPM_BUILD_ROOT}/%{CLIENT_DIR} ${RPM_BUILD_ROOT}/%{CLIENT_COMPAT_DIR}
@@ -302,17 +256,7 @@ cp -a client_devel/build/dist/usr/share/doc/beegfs-client-devel/examples/* \
 
 install -D debian/copyright ${RPM_BUILD_ROOT}/usr/share/doc/beegfs-client-devel/copyright
 
-##########
-########## beeond
-##########
 
-install -D beeond/source/beeond ${RPM_BUILD_ROOT}/opt/beegfs/sbin/beeond
-install -D beeond/source/beeond-cp ${RPM_BUILD_ROOT}/opt/beegfs/sbin/beeond-cp
-cp beeond/scripts/lib/* ${RPM_BUILD_ROOT}/opt/beegfs/lib/
-ln -s /opt/beegfs/sbin/beeond ${RPM_BUILD_ROOT}/usr/bin/beeond
-ln -s /opt/beegfs/sbin/beeond-cp ${RPM_BUILD_ROOT}/usr/bin/beeond-cp
-
-install -D debian/copyright ${RPM_BUILD_ROOT}/usr/share/doc/beeond/copyright
 
 %package -n libbeegfs-ib
 
@@ -335,7 +279,7 @@ This package contains support libraries for InfiniBand.
 
 Summary: BeeGFS meta server daemon
 Group: Software/Other
-BuildRequires: libnl3-devel
+BuildRequires: libnl3-devel, libblkid-devel
 Provides: beegfs-meta = %{VER}
 
 %description meta
@@ -358,11 +302,12 @@ This package contains the BeeGFS meta server binaries.
 /usr/lib/systemd/system/beegfs-meta@.service
 
 
+
 %package storage
 
 Summary: BeeGFS storage server daemon
 Group: Software/Other
-BuildRequires: libnl3-devel
+BuildRequires: libnl3-devel, libblkid-devel
 Provides: beegfs-storage = %{VER}
 
 %description storage
@@ -452,6 +397,7 @@ This package contains BeeGFS utilities.
 /opt/beegfs/sbin/beegfs-event-listener
 
 
+
 %package utils-devel
 
 Summary: BeeGFS utils devel files
@@ -522,6 +468,8 @@ touch /var/lib/beegfs/client/force-auto-build
 
 %postun client
 rm -rf /lib/modules/*/updates/fs/beegfs_autobuild
+
+
 
 %package client-dkms
 

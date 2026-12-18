@@ -3,8 +3,6 @@
 #include <common/toolkit/poll/Pollable.h>
 #include <common/Common.h>
 
-#include <boost/scoped_array.hpp>
-
 typedef std::map<int, Pollable*> PollMap;
 typedef PollMap::iterator PollMapIter;
 typedef PollMap::value_type PollMapVal;

@@ -12,7 +12,7 @@ typedef struct GetStatesAndBuddyGroupsRespMsg GetStatesAndBuddyGroupsRespMsg;
 static inline void GetStatesAndBuddyGroupsRespMsg_init(GetStatesAndBuddyGroupsRespMsg* this);
 
 // virtual functions
-extern bool GetStatesAndBuddyGroupsRespMsg_deserializePayload(NetMessage* this,
+bool GetStatesAndBuddyGroupsRespMsg_deserializePayload(NetMessage* this,
    DeserializeCtx* ctx);
 
 /**

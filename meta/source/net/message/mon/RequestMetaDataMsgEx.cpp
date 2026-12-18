@@ -12,7 +12,7 @@ bool RequestMetaDataMsgEx::processIncoming(ResponseContext& ctx)
 
    App *app = Program::getApp();
    Node& node = app->getLocalNode();
-   MultiWorkQueue *workQueue = app->getWorkQueue();
+   AbstractWorkQueue *workQueue = app->getWorkQueue();
 
    unsigned sessionCount = app->getSessions()->getSize() + app->getMirroredSessions()->getSize();
 

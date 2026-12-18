@@ -28,8 +28,8 @@ static inline size_t IntMap_length(IntMap* this);
 
 static inline void IntMap_clear(IntMap* this);
 
-extern struct IntMapIter IntMap_find(IntMap* this, const int searchKey);
-extern struct IntMapIter IntMap_begin(IntMap* this);
+struct IntMapIter IntMap_find(IntMap* this, const int searchKey);
+struct IntMapIter IntMap_begin(IntMap* this);
 
 
 struct IntMapElem

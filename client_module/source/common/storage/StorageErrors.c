@@ -48,6 +48,8 @@ struct FhgfsOpsErrListEntry const __FHGFSOPS_ERRLIST[] =
    {"Inode is locked", EBUSY},      // FhgfsOpsErr_INODELOCKED
    {"File access denied by state restrictions", EWOULDBLOCK}, // FhgfsOpsErr_FILEACCESS_DENIED
    {"Remote I/O error", EREMOTEIO}, // FhgfsOpsErr_REMOTEIO
+   {"Unsupported cross-device operation (rename between metas with different mirror states, "
+      "or rename of an in-use file when sysRenameEbusyAsXdev is set)", EXDEV}, // FhgfsOpsErr_SPLITMIRRORSTATE / INUSE
    {NULL, 0}
 };
 

@@ -11,8 +11,6 @@ class SyncedStoragePaths
 {
    // type definitions
    typedef std::set<std::string> StoragePathsSet; // key: string (path and target)
-   typedef StoragePathsSet::iterator StoragePathsSetIter;
-   typedef StoragePathsSet::value_type StoragePathsSetVal;
 
 
    public:

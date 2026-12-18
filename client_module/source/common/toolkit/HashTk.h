@@ -7,8 +7,8 @@ enum HashTkHashTypes;
 typedef enum HashTkHashTypes HashTkHashTypes;
 
 
-extern uint32_t HashTk_hash32(HashTkHashTypes hashType, const char* data, int len);
-extern uint64_t HashTk_hash64(HashTkHashTypes hashType, const char* data, int len);
+uint32_t HashTk_hash32(HashTkHashTypes hashType, const char* data, int len);
+uint64_t HashTk_hash64(HashTkHashTypes hashType, const char* data, int len);
 static inline uint64_t HashTk_hash(HashTkHashTypes hashType, size_t hashSize,
    const char* data, int len);
 

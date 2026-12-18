@@ -5,7 +5,7 @@
 #include <common/toolkit/ArrayTypeTraits.h>
 #include "Config.h"
 
-#include <../generated/MetaConfigFields.inc>  // bake in data definitions
+#include META_CONFIG_DEF_FILE // bake in data definitions
 
 #define CONFIG_DEFAULT_CFGFILENAME "/etc/beegfs/beegfs-meta.conf"
 
@@ -64,6 +64,12 @@ void Config::initImplicitVals()
    // tuneNumWorkers (note: twice the number of cpu cores is default, but at least 4)
    if(!tuneNumWorkers)
       tuneNumWorkers = BEEGFS_MAX(System::getNumOnlineCPUs()*2, 4);
+
+   // tuneNumStreamListeners: 0 means automatic. This also sets the shard count for the work queue
+   // and dir store, so aim for ~8 workers per shard (the benchmark sweet spot). Derived from the
+   // resolved worker count, it never exceeds tuneNumWorkers, so every shard has workers.
+   if(!tuneNumStreamListeners)
+      tuneNumStreamListeners = BEEGFS_MAX(tuneNumWorkers / 8, 1);
 
    // tuneNumCommSlaves
    if(!tuneNumCommSlaves)

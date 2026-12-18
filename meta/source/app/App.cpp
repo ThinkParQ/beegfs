@@ -1,5 +1,6 @@
 #include <common/app/log/LogContext.h>
 #include <common/components/worker/queue/UserWorkContainer.h>
+#include <common/components/worker/queue/ShardedWorkQueue.h>
 #include <common/components/worker/DummyWork.h>
 #include <common/components/ComponentInitException.h>
 #include <common/net/message/nodes/RegisterNodeMsg.h>
@@ -275,17 +276,14 @@ void App::runNormal()
       return;
    }
 
-   // retrieve localNodeNumID from management node (if we don't have it yet)
-   if(!localNodeNumID)
-   { // no local num ID yet => try to retrieve one from mgmt
-
-      bool preregisterRes = preregisterNode(localNodeNumID);
-      if(!preregisterRes)
-         throw InvalidConfigException("Pre-registration at management node canceled");
-   }
+   bool preregisterRes = preregisterNode(localNodeNumID);
+   if(!preregisterRes)
+      throw InvalidConfigException("Pre-registration at management node failed");
 
    if (!localNodeNumID) // just a sanity check that should never fail
       throw InvalidConfigException("Failed to retrieve numeric local node ID from mgmtd");
+
+   checkAndStoreBeegfsUUID();
 
    // we have all local node data now => init localNode
 
@@ -435,7 +433,7 @@ void App::initDataObjects()
    this->metaStateStore = new TargetStateStore(NODETYPE_Meta);
    this->metaNodes->attachStateStore(metaStateStore);
 
-   this->storagePoolStore = boost::make_unique<StoragePoolStore>(storageBuddyGroupMapper,
+   this->storagePoolStore = std::make_unique<StoragePoolStore>(storageBuddyGroupMapper,
                                                                  targetMapper);
    // add newly mapped targets and buddy groups to storage pool store
    this->targetMapper->attachStoragePoolStore(storagePoolStore.get());
@@ -443,11 +441,26 @@ void App::initDataObjects()
 
    this->targetMapper->attachExceededQuotaStores(&exceededQuotaStores);
 
-   this->workQueue = new MultiWorkQueue();
-   this->commSlaveQueue = new MultiWorkQueue();
+   // Build the request work queue. The shard count follows tuneNumStreamListeners: more than one
+   // listener means more than one shard, so work spreads across several queues to cut lock
+   // contention. Per-user message queues need a single queue, so sharding does not apply there.
+   const unsigned numWorkQueueShards = cfg->getTuneNumStreamListeners();
+   if (cfg->getTuneUsePerUserMsgQueues() )
+   {
+      if (numWorkQueueShards > 1)
+         log->log(Log_WARNING, "tuneUsePerUserMsgQueues is set; work-queue sharding is disabled "
+            "(per-user queues need a single work queue).");
 
-   if(cfg->getTuneUsePerUserMsgQueues() )
-      workQueue->setIndirectWorkList(new UserWorkContainer() );
+      MultiWorkQueue* queue = new MultiWorkQueue();
+      queue->setIndirectWorkList(new UserWorkContainer() );
+      this->workQueue = queue;
+   }
+   else if (numWorkQueueShards > 1)
+      this->workQueue = new ShardedWorkQueue(numWorkQueueShards);
+   else
+      this->workQueue = new MultiWorkQueue();
+
+   this->commSlaveQueue = new MultiWorkQueue();
 
    this->ackStore = new AcknowledgmentStore();
 
@@ -558,6 +571,27 @@ void App::initLocalNode(NumNodeID localNodeNumID)
 void App::initLocalNodeNumIDFile(NumNodeID localNodeNumID)
 {
    StorageTk::createNumIDFile(metaPathStr, STORAGETK_NODENUMID_FILENAME, localNodeNumID.val());
+}
+
+/**
+ * Stores the mgmtd's BeeGFS UUID in the metadata directory, or throws on a mismatch.
+ */
+void App::checkAndStoreBeegfsUUID()
+{
+   if(beegfsUUID.empty())
+      throw InvalidConfigException("The management node did not return a BeeGFS UUID.");
+
+   const std::string storedBeegfsUUID =
+      StorageTk::readFirstValue(metaPathStr, STORAGETK_BEEGFS_UUID_FILENAME);
+
+   if(!storedBeegfsUUID.empty() && storedBeegfsUUID != beegfsUUID)
+      throw InvalidConfigException("The metadata directory " + metaPathStr +
+         " holds the BeeGFS UUID " + storedBeegfsUUID + ", but the management node uses " +
+         beegfsUUID + ". The directory may belong to another BeeGFS instance, or this node may use "
+         "the wrong management node.");
+
+   if(storedBeegfsUUID.empty())
+      StorageTk::createBeegfsUUIDFile(metaPathStr, beegfsUUID);
 }
 
 /**
@@ -949,7 +983,7 @@ void App::stopComponents()
 
    SAFE_DELETE(this->gcQueue);
 
-   uninitialize_invalwatch();
+   stop_invalwatch();
 
    // note: this method may not wait for termination of the components, because that could
    //    lead to a deadlock (when calling from signal handler)
@@ -1041,6 +1075,7 @@ void App::joinComponents()
    statsCollector->join();
 
    workersJoin();
+   join_invalwatch();
 
    waitForComponentTermination(chunkBalancerJob);
    waitForComponentTermination(modificationEventFlusher);
@@ -1385,11 +1420,13 @@ bool App::waitForMgmtNode()
 }
 
 /**
- * Pre-register node to get a numeric ID from mgmt.
- *
- * @return true if pre-registration successful and localNodeNumID set.
+ * Registers this node with mgmtd to get its NumNodeID and the BeeGFS UUID.
+ * Retries until the mgmtd answers or the node is told to stop.
+ * @return true if the mgmtd accepted the registration. localNodeNumID then holds the ID from the
+ *    mgmtd, and beegfsUUID holds the UUID it sent. On false, a new node still has ID 0, and a
+ *    registered node keeps its original ID.
  */
-bool App::preregisterNode(NumNodeID& outLocalNodeNumID)
+bool App::preregisterNode(NumNodeID& localNodeNumID)
 {
    const char* logContext = "Preregister node";
    static bool registrationFailureLogged = false; // to avoid log spamming
@@ -1404,10 +1441,11 @@ bool App::preregisterNode(NumNodeID& outLocalNodeNumID)
 
    NumNodeID rootNodeID = metaRoot.getID();
    NicAddressList nicList = getLocalNicList();
-   // In BeeGFS 8 string IDs were replaced with aliases. The mgmtd now ignores the alias provided in
-   // the RegisterNodeMsg for meta nodes so just it can just be set to an empty string. It will be
-   // set later on for the local node as part of downloadMgmtInfo().
-   RegisterNodeMsg msg("", outLocalNodeNumID, NODETYPE_Meta, &nicList,
+
+   // The mgmtd reads the alias field as a meta node's registration token and rejects a mismatch.
+   const std::string regToken = StorageTk::readFirstValue(metaPathStr,
+      STORAGETK_REG_TOKEN_FILENAME);
+   RegisterNodeMsg msg(regToken, localNodeNumID, NODETYPE_Meta, &nicList,
       cfg->getConnMetaPort(), cfg->getConnMetaPort() );
    msg.setRootNumID(rootNodeID);
    auto uuid = UUID::getMachineUUID();
@@ -1426,7 +1464,9 @@ bool App::preregisterNode(NumNodeID& outLocalNodeNumID)
    /* note: we usually expect not to loop here, because we already waited for mgmtd in
       waitForMgmtNode(), so mgmt should respond immediately. */
 
-   while(!outLocalNodeNumID && !getSelfTerminate() )
+   std::unique_ptr<NetMessage> respMsg;
+
+   while(!getSelfTerminate())
    {
       if(lastRetryTime.elapsedMS() < nextRetryDelayMS)
       { // wait some time between retries
@@ -1435,26 +1475,9 @@ bool App::preregisterNode(NumNodeID& outLocalNodeNumID)
             break;
       }
 
-      const auto respMsg = MessagingTk::requestResponse(*mgmtNode, msg,
-            NETMSGTYPE_RegisterNodeResp);
-
-      if (respMsg)
-      { // communication successful
-         RegisterNodeRespMsg* respMsgCast = (RegisterNodeRespMsg*)respMsg.get();
-
-         outLocalNodeNumID = respMsgCast->getNodeNumID();
-
-         if(!outLocalNodeNumID)
-         { // mgmt rejected our registration
-            LogContext(logContext).logErr(
-               "ID reservation request was rejected by this management node: " +
-               mgmtNode->getTypedNodeID() );
-         }
-         else
-            LogContext(logContext).log(Log_WARNING, "Node ID reservation successful.");
-
+      respMsg = MessagingTk::requestResponse(*mgmtNode, msg, NETMSGTYPE_RegisterNodeResp);
+      if(respMsg)
          break;
-      }
 
       // comm failed => log status message
 
@@ -1471,8 +1494,28 @@ bool App::preregisterNode(NumNodeID& outLocalNodeNumID)
       nextRetryDelayMS = NodesTk::getRetryDelayMS(startTime.elapsedMS() );
    }
 
-   return bool(outLocalNodeNumID);
+   if(!respMsg)
+      return false; // canceled
+
+   RegisterNodeRespMsg* respMsgCast = (RegisterNodeRespMsg*)respMsg.get();
+
+   // Check the answer before writing it. A rejection carries ID 0, which would overwrite the valid
+   // ID of a registered node.
+   if(!respMsgCast->getNodeNumID())
+   { // mgmt rejected our registration
+      LogContext(logContext).logErr(
+         "ID reservation request was rejected by this management node: " +
+         mgmtNode->getTypedNodeID());
+      return false;
+   }
+
+   localNodeNumID = respMsgCast->getNodeNumID();
+   beegfsUUID = respMsgCast->getFsUUID();
+   LogContext(logContext).log(Log_WARNING, "Node ID reservation successful.");
+
+   return true;
 }
+
 
 /**
  * Downloads the list of nodes, targets and buddy groups (for meta and storage servers) from the

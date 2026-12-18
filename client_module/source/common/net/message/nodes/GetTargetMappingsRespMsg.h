@@ -15,7 +15,7 @@ typedef struct GetTargetMappingsRespMsg GetTargetMappingsRespMsg;
 static inline void GetTargetMappingsRespMsg_init(GetTargetMappingsRespMsg* this);
 
 // virtual functions
-extern bool GetTargetMappingsRespMsg_deserializePayload(NetMessage* this, DeserializeCtx* ctx);
+bool GetTargetMappingsRespMsg_deserializePayload(NetMessage* this, DeserializeCtx* ctx);
 
 
 struct GetTargetMappingsRespMsg

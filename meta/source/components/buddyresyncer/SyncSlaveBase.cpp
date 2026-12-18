@@ -108,7 +108,7 @@ FhgfsOpsErr SyncSlaveBase::streamDentry(Socket& socket, const Path& contDirRelPa
       dentry->serializeDentry(ser);
       dentryContent.resize(ser.size());
 
-      ser = Serializer(&dentryContent[0], dentryContent.size());
+      ser = Serializer(dentryContent.data(), dentryContent.size());
       dentry->serializeDentry(ser);
       if (!ser.good())
       {

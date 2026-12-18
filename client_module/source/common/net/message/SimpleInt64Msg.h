@@ -11,8 +11,8 @@ static inline void SimpleInt64Msg_initFromValue(SimpleInt64Msg* this, unsigned s
    int64_t value);
 
 // virtual functions
-extern void SimpleInt64Msg_serializePayload(NetMessage* this, SerializeCtx* ctx);
-extern bool SimpleInt64Msg_deserializePayload(NetMessage* this, DeserializeCtx* ctx);
+void SimpleInt64Msg_serializePayload(NetMessage* this, SerializeCtx* ctx);
+bool SimpleInt64Msg_deserializePayload(NetMessage* this, DeserializeCtx* ctx);
 
 // getters & setters
 static inline int64_t SimpleInt64Msg_getValue(SimpleInt64Msg* this);

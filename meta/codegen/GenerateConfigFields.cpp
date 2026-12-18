@@ -21,7 +21,7 @@ int main()
    gen.field("storeClientACLs",              "false",  CFGTYPE_BOOL);
    gen.field("storeNFSv4ACLs",               "false",  CFGTYPE_BOOL);
    gen.field("sysTargetAttachmentFile",      "",       CFGTYPE_STRING); //  used by randominternode target chooser
-   gen.field("tuneNumStreamListeners",       "1",      CFGTYPE_UINT);
+   gen.field("tuneNumStreamListeners",       "0",      CFGTYPE_UINT); //  0 = automatic, derived from tuneNumWorkers
    gen.field("tuneNumWorkers",               "0",      CFGTYPE_UINT); //  0 means automatic
    gen.field("tuneWorkerBufSize",            "1m",     CFGTYPE_INT64, CFGFLAG_HUMAN_READABLE_SIZE);
    gen.field("tuneNumCommSlaves",            "0",      CFGTYPE_UINT); //  0 means automatic
@@ -44,7 +44,7 @@ int main()
    gen.field("tuneNumResyncSlaves",          "12",     CFGTYPE_UINT);
    gen.field("tuneMirrorTimestamps",         "true",   CFGTYPE_BOOL);
    gen.field("tuneDisposalGCPeriod",         "0",      CFGTYPE_UINT); //  sleep between disposal garbage collector runs [seconds] = disabled
-   gen.field("tuneChunkBalanceQueueLimit",       "100000", CFGTYPE_UINT);
+   gen.field("tuneChunkBalanceQueueLimit",       "250000", CFGTYPE_UINT);
    gen.field("tuneChunkBalanceLockingTimeLimit", "21600",  CFGTYPE_UINT);
    gen.field("quotaEarlyChownResponse",      "true",   CFGTYPE_BOOL); //  true to send response before chunk files chown
    gen.field("quotaEnableEnforcement",       "false",  CFGTYPE_BOOL);
@@ -61,9 +61,9 @@ int main()
    gen.field("tuneInvalWatchMaxObjects",     "50000000",   CFGTYPE_UINT64);
    gen.field("tuneInvalWatchQueueSize",      "4m",     CFGTYPE_UINT64, CFGFLAG_HUMAN_READABLE_SIZE); // per-client invalidation queue cap; raises overflow threshold
 
-   const char *dirpath = "../generated";  // relative to build directory
    const char *classname = "MetaConfigFields";
 
-   generate_config_sources(&gen, dirpath, classname);
+   // The macros are defined by the CMake function add_config_generator
+   generate_config_sources(&gen, OUTPUT_HEADER_FILE, OUTPUT_DEF_FILE, classname);
    return 0;
 }

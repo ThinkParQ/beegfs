@@ -8,6 +8,8 @@
 #include <misc/TSDatabase.h>
 
 #include <cassandra.h>
+
+#include <functional>
 #include <dlfcn.h>
 
 class Cassandra : public TSDatabase

@@ -4,31 +4,13 @@
 #include <common/storage/PathInfo.h>
 #include <filesystem/FhgfsOpsHelper.h>
 #include <filesystem/FhgfsOpsInode.h>
+#include <components/CacheRegistry.h>
 #include <components/InvalReader.h>
 #include "FhgfsOpsSuper.h"
 #include "FhgfsInode.h"
 #include "filesystem/BeeGFSNFS4Acl.h"
 #include <linux/rcupdate.h>
 
-
-static NumNodeID __FhgfsInode_getSessionMetaID(FhgfsInode* this)
-{
-   App* app = FhgfsOps_getApp(this->vfs_inode.i_sb);
-   NumNodeID id = {0};
-
-   if (!this->entryInfo.owner.isGroup)
-      return this->entryInfo.owner.node;
-
-   if (app)
-   {
-      MirrorBuddyGroupMapper* mapper = App_getMetaBuddyGroupMapper(app);
-      if (mapper)
-         id.value = MirrorBuddyGroupMapper_getPrimaryTargetID(mapper,
-            this->entryInfo.owner.group);
-   }
-
-   return id;
-}
 
 /**
  * Called once for initialization of new inodes (and not again if they are recycled) when they
@@ -101,9 +83,10 @@ void FhgfsInode_allocInit(FhgfsInode* fhgfsInode)
    fhgfsInode->metaVersion = 0;
    atomic_set(&fhgfsInode->modified, 0);
    atomic_set(&fhgfsInode->coRWInProg, 0);
-   fhgfsInode->localSessionCnt = 0;
-
+   fhgfsInode->co = NULL;
    fhgfsInode->nfs4_acl_cache = NULL;
+   fhgfsInode->pagesMTime = 0;
+   fhgfsInode->pagesSize = 0;
 }
 
 /**
@@ -146,6 +129,32 @@ void FhgfsInode_destroyUninit(FhgfsInode* fhgfsInode)
 
    SAFE_DESTRUCT_NOSET(fhgfsInode->pattern, StripePattern_virtualDestruct);
 
+   /* Tear down the CacheObject, if one was ever installed. Ordering:
+    *  1. Remove from the CacheRegistry so no new InvalReader dispatch
+    *     finds it after this point.
+    *  2. Drop the parent BeeCacheSession reference held by the CacheObject.
+    *  3. Defer the free via kfree_rcu so any in-flight rhashtable lookup
+    *     that started before the remove can safely dereference the entry.
+    */
+   if (fhgfsInode->co)
+   {
+      App *app = FhgfsOps_getApp(fhgfsInode->vfs_inode.i_sb);
+      CacheObject *co = fhgfsInode->co;
+      BeeCacheSession *oldSession;
+      fhgfsInode->co = NULL;
+      spin_lock(&co->stateLock);
+      oldSession = co->session;
+      co->session = NULL;
+      spin_unlock(&co->stateLock);
+      if (co->registry)
+         CacheRegistry_remove(co->registry, co);
+      if (oldSession)
+         BeeCacheSession_put(oldSession);
+      kfree_rcu(co, rcuHead);
+      if (app)
+         atomic64_dec(&app->numSubscribedInodes);
+   }
+
    IntMap_clear(&fhgfsInode->rangeLockPIDs);
 
    for(i=0; i < BEEGFS_INODE_FILEHANDLES_NUM; i++)
@@ -153,6 +162,242 @@ void FhgfsInode_destroyUninit(FhgfsInode* fhgfsInode)
       BitStore_uninit(&fhgfsInode->fileHandles[i].firstWriteDone);
    }
 
+}
+
+/*
+ * Apply a CacheId minted for this inode by a subscribing RPC response.
+ *
+ *  - newCid == CACHE_ID_NONE: no-op. Any existing CacheObject stays as-is.
+ *  - newCid != NONE and no CacheObject yet: allocate one, register in the
+ *    owning meta's CacheRegistry, attach to this FhgfsInode.
+ *  - newCid == existing CacheObject's id: mark valid again (re-subscribe).
+ *  - newCid != existing CacheObject's id: re-key the CacheObject (meta had
+ *    LRU-evicted its target and minted a fresh CacheId).
+ *
+ * The owning meta is derived from the inode's entryInfo.ownerNodeID. If the
+ * meta's InvalReaderPerMeta doesn't yet exist (client hasn't connected),
+ * the update is silently skipped — the next subscribing RPC will retry.
+ *
+ * Callers may pass a NULL fhgfsInode (helper is then a no-op); this keeps
+ * FhgfsOpsRemoting call sites where no FhgfsInode is at hand identical.
+ *
+ * @param metaWatches true if watch is already armed on meta after postOpStat: 
+ *    This means we should not subscribe unless this call fails to install the CacheObject or resets 
+ *    session, registry or cacheID.
+ */
+void FhgfsInode_doUpdateCacheObjectFromRPC(FhgfsInode* this, App* app,
+   CacheId newCid, uint64_t newVersion, uint64_t sessionEpoch, bool metaWatches)
+{
+   InvalReader *inval;
+   CacheRegistry *reg;
+   NumNodeID metaNodeID;
+   CacheObject *co;
+   BeeCacheSession *newSession = NULL;
+   BeeCacheSession *staleSession = NULL;
+   bool doSubscribe = false;
+   bool CacheIDError = false; // new session, registry or CacheId in this call
+
+   if (!this)
+      return;
+   if (newCid == CACHE_ID_NONE)
+      return;  // fallback to 8.4 behaviour, or subscription refused — leave existing state.
+   if (!app)
+      return;
+
+   inval = app->invalReader;
+   if (!inval)
+      return;
+
+   RWLock_writeLock(&this->entryInfoLock);
+
+   /* Determine the owning meta from the inode's entryInfo. Buddy-mirrored
+    * entries carry a group ID that resolves to a primary meta node; plain
+    * entries carry the meta NumNodeID directly. */
+   if (this->entryInfo.owner.isGroup)
+   {
+      MirrorBuddyGroupMapper *mapper = app->metaBuddyGroupMapper;
+      uint16_t primary = mapper
+         ? MirrorBuddyGroupMapper_getPrimaryTargetID(mapper, this->entryInfo.owner.group)
+         : 0;
+      if (!primary) {
+         // before we go out, we need to nuke the session.
+         if (this->co) {
+            spin_lock(&this->co->stateLock);
+            staleSession = this->co->session;
+            this->co->session = NULL;
+            spin_unlock(&this->co->stateLock);
+         }
+         goto out_unlock;
+      }
+      metaNodeID = (NumNodeID){ primary };
+   }
+   else
+   {
+      metaNodeID = this->entryInfo.owner.node;
+   }
+
+   reg = InvalReader_getCacheRegistryForNode(inval, metaNodeID);
+   if (!reg) {
+      // before we go out, we need to nuke the session.
+      if (this->co) {
+         spin_lock(&this->co->stateLock);
+         staleSession = this->co->session;
+         this->co->session = NULL;
+         spin_unlock(&this->co->stateLock);
+      }
+      goto out_unlock;  /* meta thread not started; next RPC will retry. */
+   }
+
+   /* Grab the current session for the owning meta. Held with a
+    * reference; we either transfer it to co->session below or drop it
+    * in the cleanup. NULL means the per-meta thread has not produced a
+    * session yet; nothing is committed then. Same lock ordering as InvalReader_getCacheRegistryForNode
+    * above (entryInfoLock → inval->mutex). */
+   newSession = BeeCacheSession_getForNode(inval, metaNodeID);
+
+   // The session was replaced while the RPC was in flight: its subscription and version belong to
+   // the old one, so commit nothing.
+   if (!newSession || BeeCacheSession_getEpoch(newSession) > sessionEpoch)
+      goto out_unlock;
+
+   co = this->co;
+
+   if (!co)
+   {
+      /* First subscription for this inode: allocate + register. */
+      co = beegfs_kmalloc(CacheObject, GFP_KERNEL);
+      if (!co)
+         goto out_unlock;
+      memset(co, 0, sizeof(*co));
+      spin_lock_init(&co->stateLock);
+      co->cacheId = newCid;
+      co->registry = reg;
+      atomic64_set(&co->version, newVersion);
+      co->session = newSession;
+      co->kindObj  = this;
+      smp_store_release(&co->valid, true);
+      if (CacheRegistry_insert(reg, co))
+      {
+         /* -EEXIST would mean a CacheId collision (bug); -ENOMEM is
+          * possible under memory pressure. Either way, drop the
+          * half-built CacheObject and let the next RPC retry. */
+         kfree(co);
+         goto out_unlock;
+      }
+      newSession = NULL;
+      smp_store_release(&this->co, co); // lock-free readers (CacheObject_isStampCurrent) see it initialised
+      atomic64_inc(&app->numSubscribedInodes);
+      doSubscribe = true;
+      goto out_unlock;
+   }
+
+   /* Adopt the current session, dropping the old ref.
+    *
+    * Lock ordering: entryInfoWriteLock (outer, already held) → stateLock
+    * (inner). stateLock is the authoritative lock for co->session; even
+    * though entryInfoWriteLock already serializes inode-side writers, taking
+    * stateLock keeps the mutation discipline uniform with the dentry path
+    * and lets FhgfsInode_destroyUninit extract session under the same lock
+    * without having to take entryInfoLock during inode teardown. */
+   spin_lock(&co->stateLock);
+   if (co->session != newSession)
+   {
+      staleSession = co->session;
+      co->session = newSession;
+      newSession = NULL;
+      atomic64_set(&co->version, 0);
+      smp_store_release(&co->valid, false);
+      CacheIDError = true;
+   }
+   spin_unlock(&co->stateLock);
+
+   if (co->registry != reg)
+   {
+      CacheIDError = true;
+
+      /* Owning meta changed since the last subscribe — buddy-mirror
+       * primary flip or manual migration. Fresh target identity on a
+       * different meta: any version/data we had was in the old meta's
+       * sequence space and is incomparable. Reset state and leave valid=false
+       * so the next access refetches. _tryApplyStatData will commit the real
+       * version when fresh stat data lands. The reset holds on both outcomes
+       * of the insert below. */
+
+      spin_lock(&co->stateLock);
+      atomic64_set(&co->version, 0);
+      smp_store_release(&co->valid, false);
+      spin_unlock(&co->stateLock);
+
+      if (co->registry)
+         CacheRegistry_remove(co->registry, co);
+      co->cacheId = newCid;
+      co->registry = reg;
+      if (CacheRegistry_insert(reg, co) != 0)
+      {
+         /* OOM or CacheId collision: co is now unregistered. Null the
+          * registry back-pointer, the next subscribing RPC on this inode re-enters this branch
+          * (co->registry != reg stays true because registry==NULL) and retries the insert. */
+         // If registry is wrong, nuke the session!
+         co->registry = NULL;
+         spin_lock(&co->stateLock);
+         staleSession = co->session;
+         co->session = NULL;
+         spin_unlock(&co->stateLock);
+         goto out_unlock;
+      }
+   }
+   else if (co->cacheId == newCid)
+   {
+      /* Same CacheId — meta re-used its CacheTarget (target not evicted
+       * between subscriptions). Don't touch co->version or co->valid here:
+       * on the inode path, both are tied to actual stat-data application and
+       * get written by _tryApplyStatData under stateLock. Writing them here
+       * would commit a version whose matching stat data hasn't necessarily
+       * been applied (e.g. tryApply rejected, or the caller never ran it). */
+   }
+   else
+   {
+      /* Meta had LRU-evicted its CacheTarget and minted a fresh CacheId.
+       * Rekey under the new CacheId. Fresh target identity: same reset as the
+       * registry-switch case above — _tryApplyStatData commits the real
+       * version when fresh stat data lands. */
+      CacheIDError = true;
+      spin_lock(&co->stateLock);
+      atomic64_set(&co->version, 0);
+      smp_store_release(&co->valid, false);
+      spin_unlock(&co->stateLock);
+
+      if (CacheRegistry_rekey(reg, co, newCid) != 0)
+      {
+         // rekey failed, what means either the oldCid was re-installed or we end up orphaned.
+         // Remove co from registry and NULL registry back-pointer and nuke the session.
+         // On next RPC, try to re-register.
+         if (co->registry)
+            CacheRegistry_remove(co->registry, co);
+
+         co->registry = NULL;
+         spin_lock(&co->stateLock);
+         staleSession = co->session;
+         co->session = NULL;
+         spin_unlock(&co->stateLock);
+         goto out_unlock;
+      }
+   }
+
+   doSubscribe = !metaWatches || CacheIDError;
+
+out_unlock:
+   /* The RPC either only minted the cacheID or already subscribed (metaWatches).
+    * Send the version we are caching so meta can invalidate straight away if
+    * the target moved on in between. */
+   if (doSubscribe)
+       CacheObject_subscribe(this->co, newVersion);
+
+   RWLock_writeUnlock(&this->entryInfoLock);
+   if (newSession) // same session as before, or nothing committed
+      BeeCacheSession_put(newSession);
+   if (staleSession)
+      BeeCacheSession_put(staleSession);
 }
 
 /**
@@ -312,6 +557,7 @@ FhgfsOpsErr FhgfsInode_referenceHandle(FhgfsInode* this, struct dentry* dentry, 
 
          desiredHandle->fileHandleID = ioInfo.fileHandleID;
          // Free memory allocated to stale stripe pattern
+         // WARNING: this could memory leak if atomic_open is ever re-enabled
          if (FhgfsInode_isStripePatternStale(this) && this->pattern != NULL)
          {
             StripePattern_virtualDestruct(this->pattern);
@@ -358,6 +604,9 @@ FhgfsOpsErr FhgfsInode_releaseHandle(FhgfsInode* this, FileHandleType handleType
 
    FhgfsOpsErr retVal = FhgfsOpsErr_SUCCESS;
    FhgfsInodeFileHandle* handle = &this->fileHandles[handleType];
+   CacheObjectMetadata postOpCacheMeta = { .cacheId = CACHE_ID_NONE };
+   fhgfs_stat postOpStat;
+   FhgfsIsizeHints iSizeHints;
 
    if(unlikely(Logger_getLogLevel(log) >= 5) )
       FhgfsOpsHelper_logOp(Log_SPAM, app, NULL, &this->vfs_inode, logContext);
@@ -378,6 +627,9 @@ FhgfsOpsErr FhgfsInode_releaseHandle(FhgfsInode* this, FileHandleType handleType
          PathInfo* pathInfo = NULL; // not required here
          struct FileEvent event = FILEEVENT_EMPTY;
          struct FileEvent* eventSent = NULL;
+         // after our own writes, take the post-op attributes instead of refetching. Only on an
+         // application's close (dentry set), not when writeback drops the last reference.
+         bool wantPostOp = dentry && handleType != FileHandleType_READ;
 
          __FhgfsInode_initOpenIOInfo(this, handle, openFlags, pathInfo, &ioInfo);
 
@@ -391,8 +643,11 @@ FhgfsOpsErr FhgfsInode_releaseHandle(FhgfsInode* this, FileHandleType handleType
             eventSent = &event;
          }
 
+         FhgfsInode_initIsizeHints(this, &iSizeHints);
+
          // &event is destroyed by callee
-         retVal = FhgfsOpsHelper_closefileWithAsyncRetry(entryInfo, &ioInfo, eventSent);
+         retVal = FhgfsOpsHelper_closefileWithAsyncRetry(entryInfo, &ioInfo, eventSent,
+            wantPostOp ? &postOpCacheMeta : NULL, &postOpStat);
 
          FhgfsInode_entryInfoReadUnlock(this); // UNLOCK EntryInfo
 
@@ -410,7 +665,8 @@ FhgfsOpsErr FhgfsInode_releaseHandle(FhgfsInode* this, FileHandleType handleType
 
    Mutex_unlock(&this->fileHandlesMutex); // U N L O C K
 
-
+   if (postOpCacheMeta.cacheId != CACHE_ID_NONE)
+      FhgfsOps_applyPostOpStat(app, &this->vfs_inode, &postOpCacheMeta, &postOpStat, &iSizeHints);
 
    return retVal;
 }
@@ -533,7 +789,7 @@ FhgfsOpsErr __FhgfsInode_referenceTrunc(FhgfsInode* this, App* app, int openFlag
          eventSent = &event;
       }
 
-      retVal = FhgfsOpsRemoting_truncfile(app, entryInfo, 0, eventSent);
+      retVal = FhgfsOpsRemoting_truncfile(app, entryInfo, 0, eventSent, NULL, NULL);
 
       FileEvent_uninit(&event);
 
@@ -717,60 +973,6 @@ uint64_t FhgfsInode_generateInodeID(struct super_block* sb, const char* entryID,
    }
 }
 
-struct inode* FhgfsInode_GetInodeFromEntryID(struct super_block *sb, char *entryID)
-{
-   ino_t inodeHash;
-   FhgfsInodeComparisonInfo comparisonInfo;
-
-   size_t entryIDLen = strlen(entryID);
-
-   if (strncmp(entryID, META_ROOTDIR_ID_STR, entryIDLen) == 0)
-      inodeHash = BEEGFS_INODE_ROOT_INO;
-   else
-      inodeHash = FhgfsInode_generateInodeID(sb, entryID, entryIDLen);
-
-   comparisonInfo.inodeHash = inodeHash;
-   comparisonInfo.entryID = entryID;
-
-   return ilookup5(sb, inodeHash, __FhgfsOps_compareInodeID,
-      &comparisonInfo);
-}
-
-//caller must already hold entryInfoLock
-void FhgfsInode_setCacheValidUnlocked(FhgfsInode* this)
-{
-   FhgfsInode_setLocalSessionCnt(this);
-   FhgfsInode_setValid(this);
-}
-
-
-void FhgfsInode_setCacheValid(FhgfsInode* this)
-{
-   App* app = FhgfsOps_getApp(this->vfs_inode.i_sb);
-
-   if (!app->invalReader || App_getInvalWatchFallback(app) )
-   {
-      //avoid taking entryInfoLock if invalReader feature is off
-      FhgfsInode_setValid(this);
-      return;
-   }
-
-   FhgfsInode_entryInfoWriteLock(this);
-   FhgfsInode_setCacheValidUnlocked(this);
-   FhgfsInode_entryInfoWriteUnlock(this);
-}
-
-void FhgfsInode_setLocalSessionCnt(FhgfsInode* this)
-{
-   App* app = FhgfsOps_getApp(this->vfs_inode.i_sb);
-   InvalReader* inval = app ? app->invalReader : NULL;
-   NumNodeID sid;
-   if (!inval)
-      return;
-   sid = __FhgfsInode_getSessionMetaID(this);
-
-   this->localSessionCnt = InvalReader_getMetaSessionCnt(inval, sid);
-}
 unsigned FhgfsInode_getCacheValidityMS(umode_t i_mode, Config* cfg)
 {
    if(S_ISDIR(i_mode) )
@@ -783,24 +985,69 @@ bool FhgfsInode_isCacheValid(FhgfsInode* this, umode_t i_mode, Config* cfg)
    unsigned cacheValidityMS;
    unsigned cacheElapsedMS;
    bool cacheValid;
+   BeeCacheSession *cacheSession = NULL;
+   BeeCacheSession *newSession = NULL;
+   bool hasCacheObject = false;
    App* app = FhgfsOps_getApp(this->vfs_inode.i_sb);
    if (Config_getSysRemoteInvalEnabled(cfg) && !App_getInvalWatchFallback(app))
    {
       FhgfsInode_entryInfoReadLock(this);
-      cacheValid = FhgfsInode_isValid(this);
-      if (cacheValid &&  app->invalReader)
+      if (this->co)
       {
-         NumNodeID sid = __FhgfsInode_getSessionMetaID(this);
-         int32_t currSessionCnt = InvalReader_getMetaSessionCnt(app->invalReader, sid);
-         //check if sessionCnt is odd (valid) and if it changed
-         cacheValid = ((currSessionCnt & 1) == 1) && ((this->localSessionCnt & 1) == 1) && (currSessionCnt == this->localSessionCnt);
+         hasCacheObject = true;
+         cacheValid = CacheObject_isValid(this->co);
+         rcu_read_lock();
+         cacheSession = READ_ONCE(this->co->session);
+         if (!cacheSession)
+            cacheValid = false; // no session yet: don't cache
+         else if (cacheValid)
+         {
+            cacheValid = BeeCacheSession_checkValid(cacheSession);
+            if (!cacheValid)
+               newSession = BeeCacheSession_getNewerSession(cacheSession); // safe: read lock held
+         }
+         rcu_read_unlock();
+      }
+      else
+      {
+         // No CacheObject → no invalidation stream for this inode → cannot
+         // trust any cached state. Force a refetch.
+         cacheValid = false;
       }
       FhgfsInode_entryInfoReadUnlock(this);
 
-      if (cacheValid)
-         atomic64_inc(&app->inodeCacheHits);
-      else
-         atomic64_inc(&app->inodeCacheMisses);
+      if (!cacheValid && this->co && cacheSession)
+      {
+         // Cache not valid: invalidate the CacheObject and advance co->session
+         // to the current session.
+         FhgfsInode_entryInfoWriteLock(this);
+         CacheObject_invalidate(this->co, 0);
+         if (newSession)
+         {
+            BeeCacheSession* staleSession = NULL;
+            spin_lock(&this->co->stateLock);
+            staleSession = this->co->session;
+            this->co->session = newSession;
+            // New session, new meta-side sequence: the old version is not
+            // comparable with it. Done under stateLock so a concurrent
+            // CacheObject_invalidate can't advance the version between the
+            // session swap and the reset.
+            // TODO: this reset version to zero can lose an invalidation raise that landed during an RPC in flight.
+            // Should be fixed by the subscription channel's version check
+            atomic64_set(&this->co->version, 0);
+            spin_unlock(&this->co->stateLock);
+            newSession = NULL;
+            if (staleSession)
+               BeeCacheSession_put(staleSession);
+         }
+         FhgfsInode_entryInfoWriteUnlock(this);
+      }
+      if (newSession)
+         BeeCacheSession_put(newSession);
+
+      // without a CacheObject the inode is not cached at all, which is neither a hit nor a miss
+      if (hasCacheObject)
+         atomic64_inc(cacheValid ? &app->inodeCacheHits : &app->inodeCacheMisses);
 
       #ifdef BEEGFS_DEBUG
       if (!cacheValid)
@@ -828,9 +1075,6 @@ bool FhgfsInode_isCacheValid(FhgfsInode* this, umode_t i_mode, Config* cfg)
 void FhgfsInode_setParentInfo(FhgfsInode* this, NumNodeID parentNodeID)
 {
    FhgfsInode_entryInfoWriteLock(this);
-
-   FhgfsInode_setParentNodeID(this, parentNodeID);
-   FhgfsInode_setLocalSessionCnt(this);
-
+   FhgfsInode_setParentNodeIDUnlocked(this, parentNodeID);
    FhgfsInode_entryInfoWriteUnlock(this);
 }

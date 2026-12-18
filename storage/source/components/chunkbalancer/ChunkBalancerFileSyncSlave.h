@@ -32,6 +32,5 @@ class ChunkBalancerFileSyncSlave : public ChunkFileResyncer
  };     
 
 typedef std::vector<ChunkBalancerFileSyncSlave*> ChunkBalancerFileSyncSlaveVec;
-typedef ChunkBalancerFileSyncSlaveVec::iterator ChunkBalancerFileSyncSlaveVecIter;
 
 

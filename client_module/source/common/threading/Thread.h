@@ -21,23 +21,23 @@ typedef struct Thread Thread;
 typedef void (*ThreadRoutine)(Thread* this);
 
 
-extern void Thread_init(Thread* this, const char* initialThreadName, ThreadRoutine threadRoutine);
-extern void Thread_uninit(Thread* this);
+void Thread_init(Thread* this, const char* initialThreadName, ThreadRoutine threadRoutine);
+void Thread_uninit(Thread* this);
 
-extern bool Thread_start(Thread* this);
-extern void Thread_join(Thread* this);
-extern bool Thread_timedjoin(Thread* this, int timeoutMS);
-extern void Thread_selfTerminate(Thread* this);
-extern void Thread_sleep(int timeoutMS);
+bool Thread_start(Thread* this);
+void Thread_join(Thread* this);
+bool Thread_timedjoin(Thread* this, int timeoutMS);
+void Thread_selfTerminate(Thread* this);
+void Thread_sleep(int timeoutMS);
 
-extern int __Thread_runStatic(void* data);
+int __Thread_runStatic(void* data);
 
 // inliners
 static inline bool _Thread_waitForSelfTerminateOrder(Thread* this, int timeoutMS);
 
 // getters & setters
-extern const char* Thread_getName(Thread* this);
-extern void Thread_getCurrentThreadName(char* outBuf);
+const char* Thread_getName(Thread* this);
+void Thread_getCurrentThreadName(char* outBuf);
 static inline bool Thread_getSelfTerminate(Thread* this);
 static inline void __Thread_setSelfTerminated(Thread* this);
 

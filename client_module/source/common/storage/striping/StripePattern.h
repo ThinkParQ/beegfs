@@ -45,19 +45,19 @@ typedef struct StripePattern StripePattern;
 static inline void StripePattern_initFromPatternType(StripePattern* this,
    unsigned patternType, unsigned chunkSize);
 
-extern void StripePattern_virtualDestruct(struct StripePattern* this);
+void StripePattern_virtualDestruct(struct StripePattern* this);
 
-extern bool StripePattern_deserializePatternPreprocess(DeserializeCtx* ctx,
+bool StripePattern_deserializePatternPreprocess(DeserializeCtx* ctx,
    const char** outPatternStart, uint32_t* outPatternLength);
-extern bool __StripePattern_deserializeHeader(DeserializeCtx* ctx,
+bool __StripePattern_deserializeHeader(DeserializeCtx* ctx,
    struct StripePatternHeader* outPatternHeader);
 
 // static functions
-extern StripePattern* StripePattern_createFromBuf(const char* patternStart,
+StripePattern* StripePattern_createFromBuf(const char* patternStart,
    uint32_t patternLength);
 
 // virtual functions
-extern UInt16Vec* StripePattern_getMirrorTargetIDs(StripePattern* this);
+UInt16Vec* StripePattern_getMirrorTargetIDs(StripePattern* this);
 
 // getters & setters
 static inline int StripePattern_getPatternType(StripePattern* this);

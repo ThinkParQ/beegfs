@@ -22,5 +22,9 @@ bool MkDirRespMsg_deserializePayload(NetMessage* this, DeserializeCtx* ctx)
          return false;
    }
 
+   if(NetMessage_isMsgHeaderCompatFeatureFlagSet(this, MKDIRRESPMSG_COMPAT_HAS_POSTOPSTAT) )
+      return CacheObjectMetadata_deserialize(ctx, &thisCast->cacheMeta)
+         && StatData_deserialize(ctx, &thisCast->statData);
+
    return true;
 }

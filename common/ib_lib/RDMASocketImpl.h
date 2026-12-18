@@ -27,6 +27,11 @@ class RDMASocketImpl : public RDMASocket
       virtual ssize_t recv(void *buf, size_t len, int flags) override;
       virtual ssize_t recvT(void *buf, size_t len, int flags, int timeoutMS) override;
 
+      virtual size_t recvBorrowMax() const override;
+      virtual ssize_t recvBorrowT(size_t maxLen, size_t alignment, int timeoutMS,
+         struct iovec* outIov, int iovMax, int* outIovCount) override;
+      virtual void recvBorrowRelease() override;
+
       virtual void checkConnection() override;
       virtual ssize_t nonblockingRecvCheck() override;
       virtual bool checkDelayedEvents() override;

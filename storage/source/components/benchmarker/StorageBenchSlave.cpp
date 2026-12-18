@@ -661,21 +661,6 @@ void StorageBenchSlave::getResults(UInt16List* targetIDs, StorageBenchResultsMap
 }
 
 /*
- * calculates the throughput (kB/s) of all targets
- *
- * @param outResults a initialized map for the results, which contains the results after
- *        execution of the method
- *
- */
-void StorageBenchSlave::getAllResults(StorageBenchResultsMap* outResults)
-{
-   for (UInt16ListIter iter = this->targetIDs->begin(); iter != this->targetIDs->end(); iter++)
-   {
-      (*outResults)[*iter] = getResult(*iter);
-   }
-}
-
-/*
  * calculates the throughput (kB/s) of the given targets and returns the status of the benchmark
  *
  * @param targetIDs the list of targetIDs

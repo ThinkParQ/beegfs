@@ -8,6 +8,9 @@
 
 #define UNLINKFILEMSG_FLAG_HAS_EVENT       1 /* contains file event logging information */
 
+// client asks for the parent directory's post-op stat data in the response (older metas ignore it)
+#define UNLINKFILEMSG_COMPAT_FLAG_POSTOPSTAT 1
+
 class UnlinkFileMsg : public MirroredMessageBase<UnlinkFileMsg>
 {
    friend class AbstractNetMessageFactory;

@@ -34,7 +34,8 @@ class ChunkBalancerMetaSlave :  public SyncSlaveBase
       }
 
    private:
-   
+      static constexpr uint64_t CHUNKBALANCER_MAX_LOCKED_INODES = 1000; // max inodes locked for chunk balancing at a time
+
       AtomicUInt64 numChunksSynced;
       AtomicUInt64 errorCount;
       uint16_t targetID;

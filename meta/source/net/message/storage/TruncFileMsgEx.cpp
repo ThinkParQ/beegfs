@@ -3,6 +3,7 @@
 #include <common/toolkit/MessagingTk.h>
 #include <components/FileEventLogger.h>
 #include <net/msghelpers/MsgHelperTrunc.h>
+#include <net/msghelpers/MsgHelperStat.h>
 #include "TruncFileMsgEx.h"
 #include <program/Program.h>
 
@@ -65,12 +66,24 @@ std::unique_ptr<MirroredMessageResponseState> TruncFileMsgEx::executeLocally(Res
             logEvent(app->getFileEventLogger(), *getFileEvent(), eventCtx);
          }
       }
-      return boost::make_unique<ResponseState>(truncRes);
+
+      auto response = std::make_unique<ResponseState>(truncRes);
+      CacheObjectMetadata cacheMeta;
+      StatData statData;
+
+      // post-op attributes so the client doesn't refetch
+      if (truncRes == FhgfsOpsErr_SUCCESS
+            && isMsgHeaderCompatFeatureFlagSet(TRUNCFILEMSG_COMPAT_FLAG_POSTOPSTAT)
+            && MsgHelperStat::postOpStat(ctx, getEntryInfo(), getMsgHeaderUserID(), cacheMeta,
+               statData) )
+         response->setPostOpStat(cacheMeta, statData);
+
+      return response;
    }
 
    auto [inode, referenceRes] = metaStore->referenceFile(getEntryInfo());
    if(!inode)
-      return boost::make_unique<ResponseState>(referenceRes);
+      return std::make_unique<ResponseState>(referenceRes);
 
    inode->setDynAttribs(dynAttribs);
    if (shouldFixTimestamps())
@@ -79,7 +92,7 @@ std::unique_ptr<MirroredMessageResponseState> TruncFileMsgEx::executeLocally(Res
 
    metaStore->releaseFile(getEntryInfo()->getParentEntryID(), inode);
 
-   return boost::make_unique<ResponseState>(FhgfsOpsErr_SUCCESS);
+   return std::make_unique<ResponseState>(FhgfsOpsErr_SUCCESS);
 }
 
 void TruncFileMsgEx::forwardToSecondary(ResponseContext& ctx)

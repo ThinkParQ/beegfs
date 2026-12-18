@@ -46,13 +46,10 @@ class StoragePool
       void setDescription(const std::string& description);
 
       UInt16Set getTargets() const;
-      UInt16Set getAndRemoveTargets();
       void addTarget(uint16_t targetId, NumNodeID nodeId);
       bool removeTarget(uint16_t targetId);
       bool hasTarget(uint16_t targetId) const;
 
-      UInt16Set getBuddyGroups() const;
-      UInt16Set getAndRemoveBuddyGroups();
       void addBuddyGroup(uint16_t buddyGroupId);
       bool removeBuddyGroup(uint16_t buddyGroupId);
       bool hasBuddyGroup(uint16_t buddyGroupId) const;

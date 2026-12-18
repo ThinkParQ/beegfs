@@ -57,43 +57,43 @@ typedef enum LogTopic LogTopic;
 
 
 
-extern void Logger_init(Logger* this, App* app, Config* cfg);
-extern Logger* Logger_construct(App* app, Config* cfg);
-extern void Logger_uninit(Logger* this);
-extern void Logger_destruct(Logger* this);
+void Logger_init(Logger* this, App* app, Config* cfg);
+Logger* Logger_construct(App* app, Config* cfg);
+void Logger_uninit(Logger* this);
+void Logger_destruct(Logger* this);
 
 __attribute__((format(printf, 4, 5)))
-extern void Logger_logFormatted(Logger* this, LogLevel level, const char* context,
+void Logger_logFormatted(Logger* this, LogLevel level, const char* context,
    const char* msgFormat, ...);
 __attribute__((format(printf, 5, 6)))
-extern void Logger_logTopFormattedWithEntryID(struct inode* inode, LogTopic logTopic,
+void Logger_logTopFormattedWithEntryID(struct inode* inode, LogTopic logTopic,
    LogLevel level, const char* logContext, const char* msgFormat, ...);
 __attribute__((format(printf, 5, 6)))
-extern void Logger_logTopFormatted(Logger* this, LogTopic logTopic, LogLevel level,
+void Logger_logTopFormatted(Logger* this, LogTopic logTopic, LogLevel level,
    const char* context, const char* msgFormat, ...);
-extern void Logger_logFormattedVA(Logger* this, LogLevel level, const char* context,
+void Logger_logFormattedVA(Logger* this, LogLevel level, const char* context,
    const char* msgFormat, va_list ap);
-extern void Logger_logTopFormattedVA(Logger* this, LogTopic logTopic, LogLevel level,
+void Logger_logTopFormattedVA(Logger* this, LogTopic logTopic, LogLevel level,
    const char* context, const char* msgFormat, va_list ap);
 __attribute__((format(printf, 3, 4)))
-extern void Logger_logErrFormatted(Logger* this, const char* context, const char* msgFormat, ...);
+void Logger_logErrFormatted(Logger* this, const char* context, const char* msgFormat, ...);
 __attribute__((format(printf, 4, 5)))
-extern void Logger_logTopErrFormatted(Logger* this, LogTopic logTopic, const char* context,
+void Logger_logTopErrFormatted(Logger* this, LogTopic logTopic, const char* context,
    const char* msgFormat, ...);
 
-extern LogLevel Logger_getLogLevel(Logger* this);
-extern LogLevel Logger_getLogTopicLevel(Logger* this, LogTopic logTopic);
+LogLevel Logger_getLogLevel(Logger* this);
+LogLevel Logger_getLogTopicLevel(Logger* this, LogTopic logTopic);
 
-extern void __Logger_logTopFormattedGranted(Logger* this, LogTopic logTopic, LogLevel level,
+void __Logger_logTopFormattedGranted(Logger* this, LogTopic logTopic, LogLevel level,
    const char* context, const char* msgFormat, va_list args);
 
-extern bool __Logger_checkThreadMultiLock(Logger* this);
-extern void __Logger_setCurrentOutputPID(Logger* this, pid_t pid);
+bool __Logger_checkThreadMultiLock(Logger* this);
+void __Logger_setCurrentOutputPID(Logger* this, pid_t pid);
 
 
 // static
-extern const char* Logger_getLogTopicStr(LogTopic logTopic);
-extern bool Logger_getLogTopicFromStr(const char* logTopicStr, LogTopic* logTopic);
+const char* Logger_getLogTopicStr(LogTopic logTopic);
+bool Logger_getLogTopicFromStr(const char* logTopicStr, LogTopic* logTopic);
 
 // getters & setters
 static inline void Logger_setClientID(Logger* this, const char* clientID);
@@ -240,5 +240,32 @@ void Logger_logTopErr(Logger* this, LogTopic logTopic, const char* context, cons
 
 
 
+
+// Lightweight logging that correctly maps BeeGFS LogLevel to kernel log
+// levels (KERN_ERR, KERN_WARNING, ...). The existing Logger_logFormatted
+// always emits at KERN_INFO regardless of level, which breaks dmesg
+// severity filtering and kernel log rate limiting for errors.
+// Logger_logFormatted also uses a mutex and a single global 1000-byte buffer.
+// This function avoids both problems and is safe in contexts where sleeping or
+// reentrancy is a concern.
+// TODO: Try to fix Logger_logFormatted instead, or replace it with the
+// approach used here.
+static inline const char *__Logger_kern_level(LogLevel level)
+{
+   switch (level) {
+      case Log_ERR:      return KERN_ERR;
+      case Log_CRITICAL: return KERN_CRIT;
+      case Log_WARNING:  return KERN_WARNING;
+      case Log_NOTICE:   return KERN_NOTICE;
+      default:           return KERN_DEBUG;
+   }
+}
+
+void __Logger_vprintk(Logger *log, LogLevel level, const char *fmt, va_list ap);
+__printf(3, 4) void __Logger_printk(Logger *log, LogLevel level, const char *fmt, ...);
+
+#define Logger_printk(log, level, fmt, ...) \
+   __Logger_printk((log), (level), "%s" BEEGFS_MODULE_NAME_STR ": " fmt "\n", \
+      __Logger_kern_level(level), ##__VA_ARGS__)
 
 #endif /*LOGGER_H_*/

@@ -4,6 +4,7 @@
 #include <common/storage/StorageErrors.h>
 #include <common/net/message/storage/attribs/GetEntryInfoMsg.h>
 #include <common/net/message/storage/attribs/GetEntryInfoRespMsg.h>
+#include <common/storage/CacheId.h>
 #include <net/message/MirroredMessage.h>
 
 class GetEntryInfoMsgResponseState : public MirroredMessageResponseState
@@ -21,7 +22,8 @@ class GetEntryInfoMsgResponseState : public MirroredMessageResponseState
          rst(std::move(other.rst)),
          numSessionsRead(other.numSessionsRead),
          numSessionsWrite(other.numSessionsWrite),
-         fileDataState(other.fileDataState)
+         fileDataState(other.fileDataState),
+         inodeCacheId(other.inodeCacheId)
       {
       }
 
@@ -29,6 +31,7 @@ class GetEntryInfoMsgResponseState : public MirroredMessageResponseState
       {
          GetEntryInfoRespMsg resp(result, pattern.get(), mirrorNodeID, &pathInfo, &rst,
             numSessionsRead, numSessionsWrite, fileDataState);
+         resp.setCacheId(inodeCacheId);
          ctx.sendResponse(resp);
       }
 
@@ -50,6 +53,7 @@ class GetEntryInfoMsgResponseState : public MirroredMessageResponseState
       void setNumSessionsRead(uint32_t numReaders) { numSessionsRead = numReaders; }
       void setNumSessionsWrite(uint32_t numWriters) { numSessionsWrite = numWriters; }
       void setFileDataState(uint8_t dataState) { fileDataState = dataState; }
+      void setInodeCacheId(CacheId cid) { this->inodeCacheId = cid; }
 
    protected:
       uint32_t serializerTag() const override { return NETMSGTYPE_GetEntryInfo; }
@@ -64,6 +68,7 @@ class GetEntryInfoMsgResponseState : public MirroredMessageResponseState
       uint32_t numSessionsRead;
       uint32_t numSessionsWrite;
       uint8_t fileDataState;
+      CacheId inodeCacheId = CACHE_ID_NONE;
 };
 
 class GetEntryInfoMsgEx : public MirroredMessage<GetEntryInfoMsg, FileIDLock>

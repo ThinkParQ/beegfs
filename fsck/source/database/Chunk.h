@@ -4,8 +4,6 @@
 #include <common/fsck/FsckChunk.h>
 #include <database/EntryID.h>
 
-#include <boost/tuple/tuple.hpp>
-#include <boost/tuple/tuple_comparison.hpp>
 
 namespace db {
 
@@ -34,7 +32,7 @@ struct Chunk {
    uint32_t uid;           /* 84 */
    uint32_t gid;           /* 88 */
 
-   typedef boost::tuple<EntryID, uint32_t, uint32_t> KeyType;
+   typedef std::tuple<EntryID, uint32_t, uint32_t> KeyType;
 
    KeyType pkey() const
    {

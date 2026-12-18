@@ -220,11 +220,6 @@ class StatData
          settableFileAttribs.lastAccessTimeSecs = ts.lastAccessTimeSecs;
       }
 
-      void setCreationTimeSecs(int64_t ctime)
-      {
-         this->creationTimeSecs = ctime;
-      }
-
       void setAttribChangeTimeSecs(int64_t attribChangeTimeSecs)
       {
          this->attribChangeTimeSecs = attribChangeTimeSecs;
@@ -305,11 +300,6 @@ class StatData
             return false;
       }
 
-      void decNumHardLinks()
-      {
-         this->nlink--;
-      }
-
       /**
        *  Increase or decrease the link count by the given value
        */
@@ -338,11 +328,6 @@ class StatData
       int getCreationTimeSecs() const
       {
          return this->creationTimeSecs;
-      }
-
-      int64_t getAttribChangeTimeSecs() const
-      {
-         return this->attribChangeTimeSecs;
       }
 
       int64_t getModificationTimeSecs() const

@@ -29,7 +29,7 @@ static inline void WriteLocalFileRDMAMsg_initFromSession(WriteLocalFileRDMAMsg* 
    unsigned accessFlags, int64_t offset, int64_t count, RdmaInfo *rdmap);
 
 // virtual functions
-extern void WriteLocalFileRDMAMsg_serializePayload(NetMessage* this, SerializeCtx* ctx);
+void WriteLocalFileRDMAMsg_serializePayload(NetMessage* this, SerializeCtx* ctx);
 
 // getters & setters
 static inline void WriteLocalFileRDMAMsg_setUserdataForQuota(WriteLocalFileRDMAMsg* this, unsigned userID,

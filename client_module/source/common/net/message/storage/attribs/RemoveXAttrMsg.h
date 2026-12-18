@@ -4,6 +4,9 @@
 #include <common/net/message/NetMessage.h>
 #include <common/storage/EntryInfo.h>
 
+// ask for the entry's post-op stat data in the response (older metas ignore it)
+#define REMOVEXATTRMSG_COMPAT_FLAG_POSTOPSTAT 1
+
 struct RemoveXAttrMsg;
 typedef struct RemoveXAttrMsg RemoveXAttrMsg;
 
@@ -12,7 +15,7 @@ static inline void RemoveXAttrMsg_initFromEntryInfoAndName(RemoveXAttrMsg* this,
       const EntryInfo* entryInfo, const char* name);
 
 // virtual functions
-extern void RemoveXAttrMsg_serializePayload(NetMessage* this, SerializeCtx* ctx);
+void RemoveXAttrMsg_serializePayload(NetMessage* this, SerializeCtx* ctx);
 
 struct RemoveXAttrMsg
 {

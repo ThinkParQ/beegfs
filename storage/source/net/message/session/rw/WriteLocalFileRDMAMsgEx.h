@@ -15,6 +15,8 @@
 class WriteLocalFileRDMAMsgSender : public WriteLocalFileRDMAMsg
 {
    public:
+      static const bool useRecvBorrow = false; // see WriteLocalFileMsgSender
+
       struct WriteState : public WriteStateBase
       {
          RdmaInfo* rdma;
@@ -66,6 +68,28 @@ class WriteLocalFileRDMAMsgSender : public WriteLocalFileRDMAMsg
                (ssize_t)(ws.rLen - ws.rOff)),
             WORKER_BUFIN_SIZE);
          return ctx.getSocket()->read(ctx.getBuffer(), ws.recvLength, 0, ws.rBuf + ws.rOff, ws.rdma->key);
+      }
+
+      inline ssize_t writeStateRecvDataShifted(ResponseContext& ctx, WriteState& ws,
+         size_t bufOffset)
+      {
+         // bufOffset must leave room in both the worker buffer and the RDMA receive
+         // window. Checked at runtime to guard the subtractions below against underflow.
+         if (unlikely(bufOffset >= ctx.getBufferLength() || bufOffset >= WORKER_BUFIN_SIZE))
+            return -1;
+         // Match writeStateRecvData's caps and additionally reserve bufOffset bytes at
+         // the start of the worker buffer.
+         // Both bufferLength and WORKER_BUFIN_SIZE caps are reduced by bufOffset so recv
+         // never writes past the end of the staging window.
+         const ssize_t shiftedBufCap    = (ssize_t)ctx.getBufferLength() - (ssize_t)bufOffset;
+         const ssize_t shiftedWorkerCap = (ssize_t)WORKER_BUFIN_SIZE     - (ssize_t)bufOffset;
+         ws.recvLength = BEEGFS_MIN(
+            BEEGFS_MIN(
+               BEEGFS_MIN(ws.exactStaticRecvSize, ws.toBeReceived),
+               (ssize_t)(ws.rLen - ws.rOff)),
+            BEEGFS_MIN(shiftedBufCap, shiftedWorkerCap));
+         return ctx.getSocket()->read(ctx.getBuffer() + bufOffset, ws.recvLength, 0,
+            ws.rBuf + ws.rOff, ws.rdma->key);
       }
 
       inline size_t writeStateNext(WriteState& ws, ssize_t writeRes)

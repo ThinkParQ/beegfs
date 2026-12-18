@@ -1,7 +1,6 @@
 #include <program/Program.h>
 #include <common/net/message/session/FSyncLocalFileRespMsg.h>
 #include <common/storage/StorageErrors.h>
-#include <net/msghelpers/MsgHelperIO.h>
 #include "FSyncLocalFileMsgEx.h"
 
 
@@ -56,7 +55,7 @@ FhgfsOpsErr FSyncLocalFileMsgEx::fsync()
          auto& fd = sessionLocalFile->getFD();
          if (fd.valid())
          { // file open => sync
-            int fsyncRes = MsgHelperIO::fsync(*fd);
+            int fsyncRes = ::fsync(*fd);
 
             if(fsyncRes)
             {

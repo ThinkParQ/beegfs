@@ -34,25 +34,25 @@
 #endif
 
 #ifdef KERNEL_HAS_GET_SB_NODEV
-extern int FhgfsOps_getSB(struct file_system_type *fs_type,
+int FhgfsOps_getSB(struct file_system_type *fs_type,
    int flags, const char *dev_name, void *data, struct vfsmount *mnt);
 #elif defined(KERNEL_HAS_MOUNT_NODEV)
-extern struct dentry* FhgfsOps_mount(struct file_system_type *fs_type,
+struct dentry* FhgfsOps_mount(struct file_system_type *fs_type,
    int flags, const char *dev_name, void *data);
 #endif // LINUX_VERSION_CODE
 
 
-extern int FhgfsOps_statfs(struct dentry* dentry, struct kstatfs* kstatfs);
+int FhgfsOps_statfs(struct dentry* dentry, struct kstatfs* kstatfs);
 
 
-extern int FhgfsOps_flush(struct file *file, fl_owner_t id);
+int FhgfsOps_flush(struct file *file, fl_owner_t id);
 
 #if defined(KERNEL_HAS_KMEMCACHE_CACHE_FLAGS_CTOR)
-extern void FhgfsOps_initInodeOnce(void* inode, struct kmem_cache* cache, unsigned long flags);
+void FhgfsOps_initInodeOnce(void* inode, struct kmem_cache* cache, unsigned long flags);
 #elif defined(KERNEL_HAS_KMEMCACHE_CACHE_CTOR)
-extern void FhgfsOps_initInodeOnce(struct kmem_cache* cache, void* inode);
+void FhgfsOps_initInodeOnce(struct kmem_cache* cache, void* inode);
 #else
-extern void FhgfsOps_initInodeOnce(void* inode);
+void FhgfsOps_initInodeOnce(void* inode);
 #endif // LINUX_VERSION_CODE
 
 
@@ -60,7 +60,7 @@ extern void FhgfsOps_initInodeOnce(void* inode);
 
 
 #ifndef KERNEL_HAS_GENERIC_FILE_LLSEEK_UNLOCKED
-extern loff_t generic_file_llseek_unlocked(struct file *file, loff_t offset, int origin);
+loff_t generic_file_llseek_unlocked(struct file *file, loff_t offset, int origin);
 #endif // LINUX_VERSION_CODE
 
 #ifndef KERNEL_HAS_SET_NLINK

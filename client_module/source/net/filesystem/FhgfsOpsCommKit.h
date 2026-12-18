@@ -18,26 +18,26 @@ bool FhgfsOpsCommKit_initEmergencyPools(void);
 void FhgfsOpsCommKit_releaseEmergencyPools(void);
 
 
-extern void FhgfsOpsCommkit_communicate(App* app, RemotingIOInfo* ioInfo,
+void FhgfsOpsCommkit_communicate(App* app, RemotingIOInfo* ioInfo,
    struct list_head* targetInfos, const struct CommKitContextOps* ops, void* private);
 
 
-extern void FhgfsOpsCommKit_readfileV2bCommunicate(App* app, RemotingIOInfo* ioInfo,
+void FhgfsOpsCommKit_readfileV2bCommunicate(App* app, RemotingIOInfo* ioInfo,
    struct list_head* states, void (*nextIter)(CommKitContext*, FileOpState*),
    void (*prepare)(CommKitContext*, FileOpState*));
 
-extern void FhgfsOpsCommKit_writefileV2bCommunicate(App* app, RemotingIOInfo* ioInfo,
+void FhgfsOpsCommKit_writefileV2bCommunicate(App* app, RemotingIOInfo* ioInfo,
    struct list_head* states, void (*nextIter)(CommKitContext*, FileOpState*),
    void (*prepare)(CommKitContext*, FileOpState*));
 
-extern void FhgfsOpsCommKit_fsyncCommunicate(App* app, RemotingIOInfo* ioInfo,
+void FhgfsOpsCommKit_fsyncCommunicate(App* app, RemotingIOInfo* ioInfo,
    struct FsyncContext* context);
 
-extern void FhgfsOpsCommKit_statStorageCommunicate(App* app, struct list_head* targets);
+void FhgfsOpsCommKit_statStorageCommunicate(App* app, struct list_head* targets);
 
 
 
-extern void FhgfsOpsCommKit_initFileOpState(FileOpState* state, loff_t offset, size_t size,
+void FhgfsOpsCommKit_initFileOpState(FileOpState* state, loff_t offset, size_t size,
    uint16_t targetID);
 
 
@@ -127,7 +127,7 @@ struct FsyncState {
    bool firstWriteDoneForTarget;
 };
 
-extern void FhgfsOpsCommKit_initFsyncState(struct FsyncContext* context, struct FsyncState* state,
+void FhgfsOpsCommKit_initFsyncState(struct FsyncContext* context, struct FsyncState* state,
    uint16_t targetID);
 
 
@@ -140,7 +140,7 @@ struct StatStorageState
    int64_t totalFree;
 };
 
-extern void FhgfsOpsCommKit_initStatStorageState(struct list_head* states,
+void FhgfsOpsCommKit_initStatStorageState(struct list_head* states,
    struct StatStorageState* state, uint16_t targetID);
 
 #endif /*FHGFSOPSCOMMKIT_H_*/

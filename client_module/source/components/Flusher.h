@@ -17,14 +17,14 @@ struct Flusher;
 typedef struct Flusher Flusher;
 
 
-extern void Flusher_init(Flusher* this, App* app);
-extern Flusher* Flusher_construct(App* app);
-extern void Flusher_uninit(Flusher* this);
-extern void Flusher_destruct(Flusher* this);
+void Flusher_init(Flusher* this, App* app);
+Flusher* Flusher_construct(App* app);
+void Flusher_uninit(Flusher* this);
+void Flusher_destruct(Flusher* this);
 
-extern void _Flusher_requestLoop(Flusher* this);
+void _Flusher_requestLoop(Flusher* this);
 
-extern void __Flusher_run(Thread* this);
+void __Flusher_run(Thread* this);
 void __Flusher_flushBuffers(Flusher* this);
 
 

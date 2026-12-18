@@ -1,15 +1,15 @@
 #pragma once
 
-#include <common/net/message/SimpleIntMsg.h>
+#include <common/net/message/PostOpIntMsg.h>
 
-class RmDirRespMsg : public SimpleIntMsg
+class RmDirRespMsg : public PostOpIntMsg
 {
    public:
-      RmDirRespMsg(int result) : SimpleIntMsg(NETMSGTYPE_RmDirResp, result)
+      RmDirRespMsg(int result) : PostOpIntMsg(NETMSGTYPE_RmDirResp, result)
       {
       }
 
-      RmDirRespMsg() : SimpleIntMsg(NETMSGTYPE_RmDirResp)
+      RmDirRespMsg() : PostOpIntMsg(NETMSGTYPE_RmDirResp)
       {
       }
 };

@@ -391,7 +391,7 @@ std::string GenericDebugMsgEx::processOpMsgQueueStats(std::istringstream& comman
    // protocol: no arguments
 
    App* app = Program::getApp();
-   MultiWorkQueue* workQ = app->getWorkQueue();
+   AbstractWorkQueue* workQ = app->getWorkQueue();
 
    std::ostringstream responseStream;
    std::string indirectQueueStats;

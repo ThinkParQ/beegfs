@@ -1,31 +1,11 @@
 #pragma once
 
-
-#include <common/Common.h>
 #include <common/toolkit/serialization/Serialization.h>
 
 #include <sys/quota.h>
 
-
-class QuotaData;                            //forward declaration
-
+class QuotaData;
 typedef std::map<unsigned, QuotaData> QuotaDataMap;
-typedef QuotaDataMap::iterator QuotaDataMapIter;
-typedef QuotaDataMap::const_iterator QuotaDataMapConstIter;
-typedef QuotaDataMap::value_type QuotaDataMapVal;
-
-typedef std::map<uint16_t, QuotaDataMap> QuotaDataMapForTarget;
-typedef QuotaDataMapForTarget::iterator QuotaDataMapForTargetIter;
-typedef QuotaDataMapForTarget::const_iterator QuotaDataMapForTargetConstIter;
-typedef QuotaDataMapForTarget::value_type QuotaDataMapForTargetMapVal;
-
-typedef std::list<QuotaData> QuotaDataList;
-typedef QuotaDataList::iterator QuotaDataListIter;
-typedef QuotaDataList::const_iterator QuotaDataListConstIter;
-
-
-#define QUOTADATAMAPFORTARGET_ALL_TARGETS_ID          0
-
 
 /**
  * enum for the different quota types
@@ -90,6 +70,10 @@ struct SessionQuotaInfo
 class QuotaData
 {
    public:
+      // The number of bytes taken by this struct serialized on the wire. Important for calculating
+      // max quota entries per message, so must be updated if the struct or serialization changes.
+      static const auto SERIALIZED_SIZE = 25;
+
       QuotaData(unsigned id, QuotaDataType type)
       {
          this->id = id;
@@ -107,16 +91,9 @@ class QuotaData
 
       }
 
-      static bool saveQuotaDataMapForTargetToFile(const QuotaDataMapForTarget& map,
-         const std::string& path);
-      static bool loadQuotaDataMapForTargetFromFile(QuotaDataMapForTarget& outMap,
-         const std::string& path);
-
       static void quotaDataMapToString(const QuotaDataMap& map, QuotaDataType quotaDataType,
          std::ostringstream* outStream);
-      static void quotaDataMapForTargetToString(const QuotaDataMapForTarget& map,
-         QuotaDataType quotaDataType, std::ostringstream* outStream);
-      static void quotaDataListToString(const QuotaDataList& list, std::ostringstream* outStream);
+      static void quotaDataEntriesToString(const QuotaDataMap& map, std::ostringstream* outStream);
 
 
    protected:
@@ -181,11 +158,6 @@ class QuotaData
          return (QuotaDataType)this->type;
       }
 
-      void setType(QuotaDataType type)
-      {
-         this->type = type;
-      }
-
       bool isValid() const
       {
          return this->valid;
@@ -229,36 +201,6 @@ class QuotaData
          this->inodes += inodes;
       }
 
-      /**
-       * add a QuotaData object to a QuotaDataList if the list doesn't contain a QuotaData object
-       * with the same ID
-       *
-       * @param quota the QuotaData object which should be added to the given list
-       * @param quotaList the list where the given QuotaData should be added
-       * @return true if quota was added successful, false if the list contains the ID and the
-       *         given quota was ignored
-       */
-      static bool uniqueIDAddQuotaDataToList(QuotaData quota, QuotaDataList* quotaList)
-      {
-         for(QuotaDataListIter iter = quotaList->begin(); iter != quotaList->end(); iter++)
-            if(iter->getID() == quota.getID())
-               return false;
-
-         quotaList->push_back(quota);
-         return true;
-      }
-
-      static std::string QuotaLimitTypeToString(QuotaLimitType type)
-      {
-         if(type == QuotaLimitType_SIZE)
-            return "QuotaLimitType_SIZE";
-         else
-         if(type == QuotaLimitType_INODE)
-            return "QuotaLimitType_INODE";
-         else
-            return "QuotaLimitType_UNDEFINED";
-      }
-
       static std::string QuotaDataTypeToString(QuotaDataType type)
       {
          if(type == QuotaDataType_USER)
@@ -294,15 +236,12 @@ class QuotaData
       }
 };
 
-template<>
-struct ListSerializationHasLength<QuotaData> : boost::false_type {};
-
 // maps serialize same as lists, deserialize with the element ID as key
 inline Serializer& operator%(Serializer& ser, const QuotaDataMap& map)
 {
    ser % uint32_t(map.size() );
-   for(QuotaDataMapConstIter it = map.begin(), end = map.end(); it != end; ++it)
-      ser % it->second;
+   for(const auto& el : map)
+      ser % el.second;
 
    return ser;
 }
@@ -328,7 +267,4 @@ inline Deserializer& operator%(Deserializer& des, QuotaDataMap& map)
 
    return des;
 }
-
-template<>
-struct MapSerializationHasLength<uint16_t, QuotaDataMap> : boost::true_type {};
 

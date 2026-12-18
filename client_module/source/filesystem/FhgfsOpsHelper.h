@@ -26,47 +26,48 @@
 
 
 
-extern void FhgfsOpsHelper_logOpMsg(int level, App* app, struct dentry* dentry, struct inode* inode,
+void FhgfsOpsHelper_logOpMsg(int level, App* app, struct dentry* dentry, struct inode* inode,
    const char *logContext, const char *msgStr, ...);
 
-extern int FhgfsOpsHelper_refreshDirInfoIncremental(App* app, const EntryInfo* entryInfo,
+int FhgfsOpsHelper_refreshDirInfoIncremental(App* app, const EntryInfo* entryInfo,
    FsDirInfo* dirInfo, bool forceUpdate);
 
-extern FhgfsOpsErr FhgfsOpsHelper_flushCache(App* app, FhgfsInode* fhgfsInode,
+FhgfsOpsErr FhgfsOpsHelper_flushCache(App* app, FhgfsInode* fhgfsInode,
    bool discardCacheOnError);
-extern FhgfsOpsErr FhgfsOpsHelper_flushCacheNoWait(App* app, FhgfsInode* fhgfsInode,
+FhgfsOpsErr FhgfsOpsHelper_flushCacheNoWait(App* app, FhgfsInode* fhgfsInode,
    bool discardCacheOnError);
-extern ssize_t FhgfsOpsHelper_writeCached(struct iov_iter *iter, size_t size,
+ssize_t FhgfsOpsHelper_writeCached(struct iov_iter *iter, size_t size,
    loff_t offset, FhgfsInode* fhgfsInode, FsFileInfo* fileInfo, RemotingIOInfo* ioInfo);
-extern ssize_t FhgfsOpsHelper_readCached(struct iov_iter *iter, size_t size,
+ssize_t FhgfsOpsHelper_readCached(struct iov_iter *iter, size_t size,
    loff_t offset, FhgfsInode* fhgfsInode, FsFileInfo* fileInfo, RemotingIOInfo* ioInfo);
 
-extern FhgfsOpsErr __FhgfsOpsHelper_flushCacheUnlocked(App* app, FhgfsInode* fhgfsInode,
+FhgfsOpsErr __FhgfsOpsHelper_flushCacheUnlocked(App* app, FhgfsInode* fhgfsInode,
    bool discardCacheOnError);
-extern ssize_t __FhgfsOpsHelper_writeCacheFlushed(struct iov_iter *iter, size_t size,
+ssize_t __FhgfsOpsHelper_writeCacheFlushed(struct iov_iter *iter, size_t size,
    loff_t offset, FhgfsInode* fhgfsInode, FsFileInfo* fileInfo, RemotingIOInfo* ioInfo);
-extern ssize_t __FhgfsOpsHelper_readCacheFlushed(struct iov_iter *iter, size_t size,
+ssize_t __FhgfsOpsHelper_readCacheFlushed(struct iov_iter *iter, size_t size,
    loff_t offset, FhgfsInode* fhgfsInode, FsFileInfo* fileInfo, RemotingIOInfo* ioInfo);
-extern void __FhgfsOpsHelper_discardCache(App* app, FhgfsInode* fhgfsInode);
+void __FhgfsOpsHelper_discardCache(App* app, FhgfsInode* fhgfsInode);
 
-extern FhgfsOpsErr FhgfsOpsHelper_getAppendLock(FhgfsInode* inode, RemotingIOInfo* ioInfo);
-extern FhgfsOpsErr FhgfsOpsHelper_releaseAppendLock(FhgfsInode* inode, RemotingIOInfo* ioInfo);
+FhgfsOpsErr FhgfsOpsHelper_getAppendLock(FhgfsInode* inode, RemotingIOInfo* ioInfo);
+FhgfsOpsErr FhgfsOpsHelper_releaseAppendLock(FhgfsInode* inode, RemotingIOInfo* ioInfo);
 
 ssize_t FhgfsOpsHelper_appendfileVecOffset(FhgfsInode* fhgfsInode, struct iov_iter *iter,
       size_t count, RemotingIOInfo* ioInfo, loff_t offsetFromEnd, loff_t* outNewOffset);
 
-extern FhgfsOpsErr FhgfsOpsHelper_readOrClearUser(App* app, struct iov_iter *iter, size_t size,
+FhgfsOpsErr FhgfsOpsHelper_readOrClearUser(App* app, struct iov_iter *iter, size_t size,
    loff_t offset, FsFileInfo* fileInfo, RemotingIOInfo* ioInfo);
 
-extern void FhgfsOpsHelper_getRelativeLinkStr(const char* pathFrom, const char* pathTo,
+void FhgfsOpsHelper_getRelativeLinkStr(const char* pathFrom, const char* pathTo,
    char** pathRelativeTo);
-extern int FhgfsOpsHelper_symlink(App* app, const EntryInfo* parentInfo, const char* to,
-   struct CreateInfo *createInfo, EntryInfo* outEntryInfo);
+int FhgfsOpsHelper_symlink(App* app, const EntryInfo* parentInfo, const char* to,
+   struct CreateInfo *createInfo, EntryInfo* outEntryInfo, CacheObjectMetadata* outCacheMeta,
+   fhgfs_stat* outPostOpStat);
 
 
-extern ssize_t FhgfsOpsHelper_readStateless(App* app, const EntryInfo* entryInfo,
+ssize_t FhgfsOpsHelper_readStateless(App* app, const EntryInfo* entryInfo,
    struct iov_iter *iter, size_t size, loff_t offset);
-extern ssize_t FhgfsOpsHelper_writeStateless(App* app, const EntryInfo* entryInfo,
+ssize_t FhgfsOpsHelper_writeStateless(App* app, const EntryInfo* entryInfo,
    struct iov_iter *iter, size_t size, loff_t offset, unsigned uid, unsigned gid);
 
 
@@ -74,7 +75,8 @@ extern ssize_t FhgfsOpsHelper_writeStateless(App* app, const EntryInfo* entryInf
 static inline void FhgfsOpsHelper_logOp(int level, App* app, struct dentry* dentry,
    struct inode* inode, const char *logContext);
 static inline FhgfsOpsErr FhgfsOpsHelper_closefileWithAsyncRetry(const EntryInfo* entryInfo,
-   RemotingIOInfo* ioInfo, struct FileEvent* event);
+   RemotingIOInfo* ioInfo, struct FileEvent* event, CacheObjectMetadata* outCacheMeta,
+   fhgfs_stat* outPostOpStat);
 static inline FhgfsOpsErr FhgfsOpsHelper_unlockEntryWithAsyncRetry(const EntryInfo* entryInfo,
    RWLock* eiRLock, RemotingIOInfo* ioInfo, int64_t clientFD);
 static inline FhgfsOpsErr FhgfsOpsHelper_unlockRangeWithAsyncRetry(const EntryInfo* entryInfo,
@@ -114,14 +116,16 @@ void FhgfsOpsHelper_logOp(int level, App* app, struct dentry* dentry, struct ino
  *
  * @param entryInfo will be copied
  * @param ioInfo will be copied
+ * @param outCacheMeta see FhgfsOpsRemoting_closefileEx()
  * @return remoting result (independent of whether the operation was added for later retry)
  */
 FhgfsOpsErr FhgfsOpsHelper_closefileWithAsyncRetry(const EntryInfo* entryInfo,
-   RemotingIOInfo* ioInfo, struct FileEvent* event)
+   RemotingIOInfo* ioInfo, struct FileEvent* event, CacheObjectMetadata* outCacheMeta,
+   fhgfs_stat* outPostOpStat)
 {
    FhgfsOpsErr closeRes;
 
-   closeRes = FhgfsOpsRemoting_closefile(entryInfo, ioInfo, event);
+   closeRes = FhgfsOpsRemoting_closefile(entryInfo, ioInfo, event, outCacheMeta, outPostOpStat);
 
    if( (closeRes == FhgfsOpsErr_COMMUNICATION) || (closeRes == FhgfsOpsErr_INTERRUPTED) )
    { // comm error => add for later retry

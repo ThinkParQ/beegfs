@@ -3,7 +3,6 @@
 #include <database/FsckDBException.h>
 #include <toolkit/FsckTkEx.h>
 
-#include <boost/make_shared.hpp>
 
 static db::DirEntry fsckDirEntryToDbDirEntry(const FsckDirEntry& dentry)
 {
@@ -98,7 +97,7 @@ std::pair<bool, db::DirEntry> FsckDBDentryTable::getAnyFor(db::EntryID id)
 
    struct ops
    {
-      static db::EntryID onlyID(const db::DirEntry::KeyType& key) { return boost::get<0>(key); }
+      static db::EntryID onlyID(const db::DirEntry::KeyType& key) { return std::get<0>(key); }
    };
 
    return this->table.getByKeyProjection(id, ops::onlyID);

@@ -3,6 +3,8 @@
 #include <storage/DirInode.h>
 #include <common/storage/StorageErrors.h>
 #include <common/net/message/storage/attribs/StatMsg.h>
+#include <common/net/message/storage/attribs/StatRespMsg.h>
+#include <common/storage/CacheId.h>
 #include <net/message/MirroredMessage.h>
 
 // The "getattr" operation for linux-kernel filesystems
@@ -22,7 +24,9 @@ class StatMsgResponseState : public MirroredMessageResponseState
          statData(other.statData),
          parentNodeID(other.parentNodeID),
          parentEntryID(other.parentEntryID),
-         hasParentInfo(other.hasParentInfo)
+         hasParentInfo(other.hasParentInfo),
+         inodeCacheId(other.inodeCacheId),
+         invalVersion(other.invalVersion)
       {}
 
       void sendResponse(NetMessage::ResponseContext& ctx) override
@@ -32,6 +36,14 @@ class StatMsgResponseState : public MirroredMessageResponseState
          if (this->hasParentInfo)
          {
             resp.addParentInfo(parentNodeID, parentEntryID);
+         }
+
+         resp.setCacheId(inodeCacheId);
+
+         // Omitted when 0; the client treats an absent version as 0 (unversioned) anyway.
+         if (this->invalVersion)
+         {
+            resp.addInvalVersion(invalVersion);
          }
 
          ctx.sendResponse(resp);
@@ -60,6 +72,9 @@ class StatMsgResponseState : public MirroredMessageResponseState
       }
 
       void setStatResult(FhgfsOpsErr statRes) { this->result = statRes; }
+
+      void setInodeCacheId(CacheId cid) { this->inodeCacheId = cid; }
+      void setInvalVersion(uint64_t invalVersion) { this->invalVersion = invalVersion; }
 
    protected:
       uint32_t serializerTag() const override { return NETMSGTYPE_Stat; }
@@ -90,6 +105,9 @@ class StatMsgResponseState : public MirroredMessageResponseState
       NumNodeID parentNodeID;
       std::string parentEntryID;
       bool hasParentInfo;
+      CacheId inodeCacheId = CACHE_ID_NONE;
+      // Not serialized if zero (invalid) or if on secondary
+      uint64_t invalVersion = 0;
 };
 
 class StatMsgEx: public MirroredMessage<StatMsg, FileIDLock>

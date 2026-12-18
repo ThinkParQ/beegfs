@@ -14,7 +14,7 @@
 bool NodeOpStats::mapToUInt128Vec(uint128_t cookieIP, size_t bufLen, bool wantPerUserStats,
    Uint128Vector *outVec)
 {
-   SafeRWLock safeLock(&lock, SafeRWLock_READ); // L O C K
+   RWLockGuard safeLock(lock, SafeRWLock_READ);
 
    NodeOpCounterMap* counterMap = wantPerUserStats ? &userCounterMap : &clientCounterMap;
    NodeOpCounterMapIter mapIter;
@@ -33,7 +33,6 @@ bool NodeOpStats::mapToUInt128Vec(uint128_t cookieIP, size_t bufLen, bool wantPe
 
    if (mapIter == counterMap->end() )
    { // reached end of map => nothing to return in outVec
-      safeLock.unlock(); // U N L O C K
       return true;
    }
 
@@ -78,8 +77,6 @@ bool NodeOpStats::mapToUInt128Vec(uint128_t cookieIP, size_t bufLen, bool wantPe
 
    if (mapIter != counterMap->end() )
       outVec->at(NODE_OPS_POS_MORE_DATA) = 1;
-
-   safeLock.unlock(); // L O C K
 
    return true;
 }

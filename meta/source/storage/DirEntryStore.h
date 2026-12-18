@@ -2,6 +2,7 @@
 
 #include <common/Common.h>
 #include <common/threading/Mutex.h>
+#include <common/threading/RWLockGuard.h>
 #include <common/toolkit/MetadataTk.h>
 #include <common/storage/StorageDefinitions.h>
 #include <common/storage/StorageErrors.h>
@@ -99,11 +100,9 @@ class DirEntryStore
 
          bool exists = false;
 
-         SafeRWLock safeLock(&rwlock, SafeRWLock_READ);
+         RWLockGuard safeLock(rwlock, SafeRWLock_READ);
 
          exists = outEntry.loadFromFileName(getDirEntryPathUnlocked(), entryName);
-
-         safeLock.unlock();
 
          return exists;
       }
@@ -159,11 +158,9 @@ class DirEntryStore
 
       std::string getDirEntryPath()
       {
-         SafeRWLock safeLock(&rwlock, SafeRWLock_READ); // L O C K
+         RWLockGuard safeLock(rwlock, SafeRWLock_READ); // L O C K
 
          std::string dirEntryPath = this->dirEntryPath;
-
-         safeLock.unlock();
 
          return dirEntryPath;
       }
@@ -187,12 +184,10 @@ class DirEntryStore
       FhgfsOpsErr removeBusyFile(const std::string& entryName, DirEntry* dentry,
          unsigned unlinkTypeFlags)
       {
-         SafeRWLock safeLock(&rwlock, SafeRWLock_WRITE); // Lock
+         RWLockGuard safeLock(rwlock, SafeRWLock_WRITE); // Lock
 
          FhgfsOpsErr retVal = dentry->removeBusyFile(getDirEntryPathUnlocked(), dentry->getID(),
             entryName, unlinkTypeFlags);
-
-         safeLock.unlock();
 
          return retVal;
       }

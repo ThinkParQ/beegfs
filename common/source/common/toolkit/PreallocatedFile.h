@@ -3,7 +3,7 @@
 #include <common/toolkit/FDHandle.h>
 #include <common/toolkit/serialization/Serialization.h>
 
-#include <boost/optional.hpp>
+#include <optional>
 #include <system_error>
 #include <type_traits>
 
@@ -95,7 +95,7 @@ class PreallocatedFile
        * @throws std::system_error if the file contains less than Size+1 bytes
        * @throws std::runtime_error if the file contents could not be deserialized
        */
-      boost::optional<T> read() const
+      std::optional<T> read() const
       {
          char buf[Size + 1];
 
@@ -103,7 +103,7 @@ class PreallocatedFile
             throw std::system_error(errno, std::system_category());
 
          if (buf[0] == 0)
-            return boost::none;
+            return std::nullopt;
 
          Deserializer des(buf + 1, Size);
          T result;

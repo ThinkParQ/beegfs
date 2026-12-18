@@ -58,7 +58,7 @@ TEST_F(TestPreallocatedFile, readWrite)
    ASSERT_THROW(bad.write(0), std::runtime_error);
 
    ASSERT_EQ(*good.read(), 0x0102030405060708ULL);
-   ASSERT_EQ(bad.read(), boost::none);
+   ASSERT_EQ(bad.read(), std::nullopt);
 
    ASSERT_EQ(::truncate(goodPath.c_str(), 0), 0);
    ASSERT_THROW(good.read(), std::system_error);

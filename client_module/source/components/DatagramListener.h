@@ -24,17 +24,17 @@ static inline DatagramListener* DatagramListener_construct(App* app, Node* local
 static inline void DatagramListener_uninit(DatagramListener* this);
 static inline void DatagramListener_destruct(DatagramListener* this);
 
-extern void DatagramListener_sendMsgToNode(DatagramListener* this, Node* node, NetMessage* msg);
+void DatagramListener_sendMsgToNode(DatagramListener* this, Node* node, NetMessage* msg);
 
-extern void __DatagramListener_run(Thread* this);
-extern void __DatagramListener_listenLoop(DatagramListener* this);
+void __DatagramListener_run(Thread* this);
+void __DatagramListener_listenLoop(DatagramListener* this);
 
-extern void _DatagramListener_handleIncomingMsg(DatagramListener* this,
+void _DatagramListener_handleIncomingMsg(DatagramListener* this,
    struct sockaddr_in6* fromAddr, NetMessage* msg);
 
-extern bool __DatagramListener_initSock(DatagramListener* this, unsigned short udpPort);
-extern void __DatagramListener_initBuffers(DatagramListener* this);
-extern bool __DatagramListener_isDGramFromLocalhost(DatagramListener* this,
+bool __DatagramListener_initSock(DatagramListener* this, unsigned short udpPort);
+void __DatagramListener_initBuffers(DatagramListener* this);
+bool __DatagramListener_isDGramFromLocalhost(DatagramListener* this,
    struct sockaddr_in6* fromAddr);
 
 

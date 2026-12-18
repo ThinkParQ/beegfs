@@ -10,8 +10,8 @@ typedef struct SetMirrorBuddyGroupMsgEx SetMirrorBuddyGroupMsgEx;
 static inline void SetMirrorBuddyGroupMsgEx_init(SetMirrorBuddyGroupMsgEx* this);
 
 // virtual functions
-extern bool SetMirrorBuddyGroupMsgEx_deserializePayload(NetMessage* this, DeserializeCtx* ctx);
-extern bool __SetMirrorBuddyGroupMsgEx_processIncoming(NetMessage* this, struct App* app,
+bool SetMirrorBuddyGroupMsgEx_deserializePayload(NetMessage* this, DeserializeCtx* ctx);
+bool __SetMirrorBuddyGroupMsgEx_processIncoming(NetMessage* this, struct App* app,
    struct sockaddr_in6* fromAddr, struct Socket* sock, char* respBuf, size_t bufLen);
 
 // getters and setters

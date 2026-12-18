@@ -19,7 +19,9 @@ StripePattern* StripePattern::deserialize(Deserializer& des, bool hasPoolId)
    }
 
    StripePattern* pattern = NULL;
-   auto poolId = boost::make_optional(hasPoolId, header.storagePoolId);
+   auto poolId = hasPoolId 
+        ? std::make_optional(header.storagePoolId)
+        : std::optional<StoragePoolId>{};
 
    switch(header.type)
    {

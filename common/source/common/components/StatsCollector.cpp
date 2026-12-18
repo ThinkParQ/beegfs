@@ -3,7 +3,7 @@
 
 #include <mutex>
 
-StatsCollector::StatsCollector(MultiWorkQueue* workQ, unsigned collectIntervalMS,
+StatsCollector::StatsCollector(AbstractWorkQueue* workQ, unsigned collectIntervalMS,
    unsigned historyLength)
     : PThread("Stats"),
       log("Stats"),

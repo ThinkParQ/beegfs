@@ -7,6 +7,7 @@
 #include <common/toolkit/MathTk.h>
 #include <common/toolkit/MessagingTk.h>
 #include <components/FileEventLogger.h>
+#include <components/InvalWatch.h>
 #include <net/msghelpers/MsgHelperMkFile.h>
 #include <session/EntryLock.h>
 #include "MkFileWithPatternMsgEx.h"
@@ -65,7 +66,10 @@ std::unique_ptr<MirroredMessageResponseState> MkFileWithPatternMsgEx::executeLoc
 
    updateNodeOp(ctx, MetaOpCounter_MKFILE);
 
-   return boost::make_unique<ResponseState>(mkRes, std::move(newEntryInfo));
+   if (!isSecondary && mkRes == FhgfsOpsErr_SUCCESS)
+      invalidate_dentry_by_parent_entryid(getParentInfo()->getEntryID(), getNewFileName());
+
+   return std::make_unique<ResponseState>(mkRes, std::move(newEntryInfo));
 }
 
 

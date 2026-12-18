@@ -66,11 +66,6 @@ class PathInfo
          return this->flags;
       }
 
-      void setFlags(int flags)
-      {
-         this->flags = flags;
-      }
-
       unsigned getOrigUID() const
       {
          return this->origParentUID;
@@ -98,11 +93,6 @@ class PathInfo
       bool hasOrigFeature() const
       {
          return this->flags & PATHINFO_FEATURE_ORIG ? true : false;
-      }
-
-      bool isStub() const
-      {
-         return this->flags & PATHINFO_FEATURE_IS_STUB ? true : false;
       }
 
       bool operator==(const PathInfo& other) const

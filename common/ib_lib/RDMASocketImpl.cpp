@@ -293,6 +293,37 @@ ssize_t RDMASocketImpl::recv(void *buf, size_t len, int flags)
  * @param flags ignored
  * @throw SocketException
  */
+size_t RDMASocketImpl::recvBorrowMax() const
+{
+   return IBVSocket_recvBorrowMax(ibvsock);
+}
+
+ssize_t RDMASocketImpl::recvBorrowT(size_t maxLen, size_t alignment, int timeoutMS,
+   struct iovec* outIov, int iovMax, int* outIovCount)
+{
+   ssize_t recvRes = IBVSocket_recvBorrowT(ibvsock, maxLen, alignment, timeoutMS, outIov, iovMax,
+      outIovCount);
+
+   if(recvRes > 0) {
+      stats->incVals.netRecvBytes += recvRes;
+      return recvRes;
+   }
+   else if(recvRes == 0) {
+      return 0; // nothing qualified, caller falls back to recvT()
+   }
+   else if(recvRes == -ETIMEDOUT) {
+      throw SocketTimeoutException("Receive timed out from: " + peername);
+   }
+   else {
+      throw SocketDisconnectException("Received disconnect from: " + peername);
+   }
+}
+
+void RDMASocketImpl::recvBorrowRelease()
+{
+   IBVSocket_recvBorrowRelease(ibvsock);
+}
+
 ssize_t RDMASocketImpl::recvT(void *buf, size_t len, int flags, int timeoutMS)
 {
    ssize_t recvRes = IBVSocket_recvT(ibvsock, (char*)buf, len, flags, timeoutMS);

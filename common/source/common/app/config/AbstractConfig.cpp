@@ -6,7 +6,7 @@
 #include "AbstractConfig.h"
 #include "common/toolkit/HashTk.h"
 
-#include <../generated/CommonConfigFields.inc>  // bake in data definitions
+#include COMMON_CONFIG_DEF_FILE // bake in data definitions
 
 
 #define ABSTRACTCONF_AUTHFILE_READSIZE 1024 // max amount of data that we read from auth file

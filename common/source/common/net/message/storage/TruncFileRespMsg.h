@@ -1,16 +1,16 @@
 #pragma once
 
-#include <common/net/message/SimpleIntMsg.h>
+#include <common/net/message/PostOpIntMsg.h>
 
 
-class TruncFileRespMsg : public SimpleIntMsg
+class TruncFileRespMsg : public PostOpIntMsg
 {
    public:
-      TruncFileRespMsg(int result) : SimpleIntMsg(NETMSGTYPE_TruncFileResp, result)
+      TruncFileRespMsg(int result) : PostOpIntMsg(NETMSGTYPE_TruncFileResp, result)
       {
       }
 
-      TruncFileRespMsg() : SimpleIntMsg(NETMSGTYPE_TruncFileResp)
+      TruncFileRespMsg() : PostOpIntMsg(NETMSGTYPE_TruncFileResp)
       {
       }
 };

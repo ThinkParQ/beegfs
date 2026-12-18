@@ -10,6 +10,8 @@
 #include <net/msghelpers/MsgHelperStat.h>
 #include <net/msghelpers/MsgHelperMkFile.h>
 #include <program/Program.h>
+#include <common/threading/RWLockGuard.h>
+#include <common/threading/UniqueRWLock.h>
 #include "MetaStore.h"
 
 #include <sys/types.h>
@@ -30,8 +32,8 @@ FhgfsOpsErr MetaStore::renameInSameDir(DirInode& parentDir, const std::string& f
 {
    const char* logContext = "Rename in dir";
 
-   SafeRWLock safeLock(&rwlock, SafeRWLock_READ); // L O C K
-   SafeRWLock fromMutexLock(&parentDir.rwlock, SafeRWLock_WRITE); // L O C K ( F R O M )
+   UniqueRWLock safeLock(rwlock, SafeRWLock_READ); // L O C K
+   UniqueRWLock fromMutexLock(parentDir.rwlock, SafeRWLock_WRITE); // L O C K ( F R O M )
 
    FhgfsOpsErr retVal;
    FhgfsOpsErr unlinkRes = FhgfsOpsErr_SUCCESS; // initialize just to please compiler
@@ -42,9 +44,6 @@ FhgfsOpsErr MetaStore::renameInSameDir(DirInode& parentDir, const std::string& f
 
    if (retVal != FhgfsOpsErr_SUCCESS)
    {
-      fromMutexLock.unlock();
-      safeLock.unlock();
-
       SAFE_DELETE(outOverWrittenEntry);
 
       return retVal;
@@ -133,15 +132,10 @@ FhgfsOpsErr MetaStore::renameInSameDir(DirInode& parentDir, const std::string& f
 FhgfsOpsErr MetaStore::unlinkOverwrittenEntry(DirInode& parentDir,
    DirEntry* overWrittenEntry, std::unique_ptr<FileInode>* outInode)
 {
-   SafeRWLock safeLock(&rwlock, SafeRWLock_READ); // L O C K
-   SafeRWLock parentLock(&parentDir.rwlock, SafeRWLock_WRITE);
+   RWLockGuard safeLock(rwlock, SafeRWLock_READ);
+   RWLockGuard parentLock(parentDir.rwlock, SafeRWLock_WRITE);
 
-   FhgfsOpsErr unlinkRes = unlinkOverwrittenEntryUnlocked(parentDir, overWrittenEntry, outInode);
-
-   parentLock.unlock();
-   safeLock.unlock();
-
-   return unlinkRes;
+   return unlinkOverwrittenEntryUnlocked(parentDir, overWrittenEntry, outInode);
 }
 
 /**
@@ -171,11 +165,9 @@ FhgfsOpsErr MetaStore::unlinkOverwrittenEntryUnlocked(DirInode& parentDir,
          DirEntry_UNLINK_ID, outInode, outNumHardlinks);
    }
 
-
    // Notify InvalWatch watchers of the overwritten file's entryID 
    if (unlinkRes == FhgfsOpsErr_SUCCESS || unlinkRes == FhgfsOpsErr_INUSE)
       invalidate_target_by_entryid(overWrittenEntry->getEntryID());
-
    return unlinkRes;
 }
 
@@ -345,8 +337,8 @@ FhgfsOpsErr MetaStore::moveRemoteFileInsert(EntryInfo* fromFileInfo, DirInode& t
    FhgfsOpsErr retVal = FhgfsOpsErr_INTERNAL;
    outUnlinkedInode->reset();
 
-   SafeRWLock safeMetaStoreLock(&rwlock, SafeRWLock_READ); // L O C K
-   SafeRWLock toParentMutexLock(&toParent.rwlock, SafeRWLock_WRITE); // L O C K ( T O )
+   UniqueRWLock safeMetaStoreLock(rwlock, SafeRWLock_READ); // L O C K
+   UniqueRWLock toParentMutexLock(toParent.rwlock, SafeRWLock_WRITE); // L O C K ( T O )
 
    std::unique_ptr<DirEntry> overWrittenEntry(toParent.dirEntryCreateFromFileUnlocked(newEntryName));
    if (overWrittenEntry)
@@ -359,7 +351,7 @@ FhgfsOpsErr MetaStore::moveRemoteFileInsert(EntryInfo* fromFileInfo, DirInode& t
       if ((checkRes != FhgfsOpsErr_SUCCESS)  || ((checkRes == FhgfsOpsErr_SUCCESS) && isSameInode) )
       {
          retVal = checkRes;
-         goto outUnlock;
+         return retVal;
       }
 
       // only unlink the dir-entry-name here, so we can still restore it from dir-entry-id
@@ -374,7 +366,7 @@ FhgfsOpsErr MetaStore::moveRemoteFileInsert(EntryInfo* fromFileInfo, DirInode& t
          {
             LogContext(logContext).logErr("Failed to unlink existing file. Aborting rename().");
             retVal = unlinkRes;
-            goto outUnlock;
+            return retVal;
          }
       }
    }
@@ -390,17 +382,15 @@ FhgfsOpsErr MetaStore::moveRemoteFileInsert(EntryInfo* fromFileInfo, DirInode& t
          retVal = FhgfsOpsErr_INTERNAL;
 
          delete inode;
-         goto outUnlock;
+         return retVal;
       }
 
       if (!inode->hasNonEscapingIDs() )
       {
          LogContext("File rename").logErr("Refusing remote inode with unsafe IDs: "
             + inode->getEntryID() );
-         retVal = FhgfsOpsErr_INVAL;
-
          delete inode;
-         goto outUnlock;
+         return FhgfsOpsErr_INVAL;
       }
 
       // ensure that the buddyMirrored flag of the created inode is set correctly. the source could
@@ -466,9 +456,6 @@ FhgfsOpsErr MetaStore::moveRemoteFileInsert(EntryInfo* fromFileInfo, DirInode& t
       // TODO: Restore the overwritten entry
    }
 
-outUnlock:
-   toParentMutexLock.unlock(); // U N L O C K ( T O )
-   safeMetaStoreLock.unlock();
    return retVal;
 }
 

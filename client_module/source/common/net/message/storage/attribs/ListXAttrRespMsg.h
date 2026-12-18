@@ -2,6 +2,10 @@
 #define LISTXATTRRESPMSG_H_
 
 #include <common/net/message/NetMessage.h>
+#include <common/storage/CacheId.h>
+
+// Compat feature flag mirror of meta-side ListXAttrRespMsg.h.
+#define LISTXATTRRESPMSG_COMPATFLAG_HAS_CACHEID   0x01
 
 struct ListXAttrRespMsg;
 typedef struct ListXAttrRespMsg ListXAttrRespMsg;
@@ -9,7 +13,7 @@ typedef struct ListXAttrRespMsg ListXAttrRespMsg;
 static inline void ListXAttrRespMsg_init(ListXAttrRespMsg* this);
 
 // virtual functions
-extern bool ListXAttrRespMsg_deserializePayload(NetMessage* this, DeserializeCtx* ctx);
+bool ListXAttrRespMsg_deserializePayload(NetMessage* this, DeserializeCtx* ctx);
 
 // getters and setters
 static inline char* ListXAttrRespMsg_getValueBuf(ListXAttrRespMsg* this);
@@ -24,6 +28,7 @@ struct ListXAttrRespMsg
    char* valueBuf;
    int size;
    int returnCode;
+   CacheId cacheId;
 };
 
 extern const struct NetMessageOps ListXAttrRespMsg_Ops;
@@ -31,6 +36,7 @@ extern const struct NetMessageOps ListXAttrRespMsg_Ops;
 void ListXAttrRespMsg_init(ListXAttrRespMsg* this)
 {
    NetMessage_init(&this->netMessage, NETMSGTYPE_ListXAttrResp, &ListXAttrRespMsg_Ops);
+   this->cacheId = CACHE_ID_NONE;
 }
 
 char* ListXAttrRespMsg_getValueBuf(ListXAttrRespMsg* this)

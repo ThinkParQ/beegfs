@@ -27,7 +27,7 @@ static inline void WriteLocalFileMsg_initFromSession(WriteLocalFileMsg* this,
    unsigned accessFlags, int64_t offset, int64_t count);
 
 // virtual functions
-extern void WriteLocalFileMsg_serializePayload(NetMessage* this, SerializeCtx* ctx);
+void WriteLocalFileMsg_serializePayload(NetMessage* this, SerializeCtx* ctx);
 
 // getters & setters
 static inline void WriteLocalFileMsg_setUserdataForQuota(WriteLocalFileMsg* this, unsigned userID,

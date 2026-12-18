@@ -17,7 +17,7 @@ static inline void RegisterNodeMsg_initFromNodeData(RegisterNodeMsg* this, const
    const NumNodeID nodeNumID, const int nodeType, NicAddressList* nicList, const uint16_t portUDP);
 
 // virtual functions
-extern void RegisterNodeMsg_serializePayload(NetMessage* this, SerializeCtx* ctx);
+void RegisterNodeMsg_serializePayload(NetMessage* this, SerializeCtx* ctx);
 
 struct RegisterNodeMsg
 {

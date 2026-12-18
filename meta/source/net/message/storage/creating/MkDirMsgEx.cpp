@@ -5,10 +5,12 @@
 #include <common/net/message/storage/creating/MkDirRespMsg.h>
 #include <common/toolkit/MessagingTk.h>
 #include <components/FileEventLogger.h>
+#include <components/InvalWatch.h>
 #include <components/ModificationEventFlusher.h>
 #include <program/Program.h>
 #include <storage/PosixACL.h>
 #include <storage/Nfs4ACL.h>
+#include <net/msghelpers/MsgHelperStat.h>
 #include "RmDirMsgEx.h"
 #include "MkDirMsgEx.h"
 
@@ -93,7 +95,7 @@ std::unique_ptr<MkDirMsgEx::ResponseState> MkDirMsgEx::mkDirPrimary(ResponseCont
    DirInode* parentDir = metaStore->referenceDir(parentInfo->getEntryID(),
       parentInfo->getIsBuddyMirrored(), true);
    if(!parentDir)
-      return boost::make_unique<ResponseState>(FhgfsOpsErr_PATHNOTEXISTS, EntryInfo());
+      return std::make_unique<ResponseState>(FhgfsOpsErr_PATHNOTEXISTS, EntryInfo());
 
    // check whether localNode owns this (parent) directory
    NumNodeID localNodeID = app->getLocalNodeNumID();
@@ -118,7 +120,7 @@ std::unique_ptr<MkDirMsgEx::ResponseState> MkDirMsgEx::mkDirPrimary(ResponseCont
          parentDir->getOwnerNodeID().str()  + "\" vs. \"" +
          expectedOwnerID.str() + "\"");
       metaStore->releaseDir(parentInfo->getEntryID() );
-      return boost::make_unique<ResponseState>(FhgfsOpsErr_NOTOWNER, EntryInfo());
+      return std::make_unique<ResponseState>(FhgfsOpsErr_NOTOWNER, EntryInfo());
    }
 
    // choose new directory owner...
@@ -140,7 +142,7 @@ std::unique_ptr<MkDirMsgEx::ResponseState> MkDirMsgEx::mkDirPrimary(ResponseCont
       // if preferred nodes have been set (currently only done by ctl), those may also be registered
       // as unavailable at the current time.
       // have the client retry until things work out.
-      return boost::make_unique<ResponseState>(FhgfsOpsErr_COMMUNICATION, EntryInfo());
+      return std::make_unique<ResponseState>(FhgfsOpsErr_COMMUNICATION, EntryInfo());
    }
 
    const uint16_t ownerNodeID = newOwnerNodes[0];
@@ -213,6 +215,15 @@ std::unique_ptr<MkDirMsgEx::ResponseState> MkDirMsgEx::mkDirPrimary(ResponseCont
          retVal = parentDefaultACLRes;
          goto clean_up;
       }
+   }
+   else
+   {
+      // ACL storage is disabled server-side, so no default ACL will ever be consulted for this
+      // directory. Umask must still be applied here: the client no longer pre-masks mode (it
+      // can't know whether a default ACL applies), and the VFS defers umask handling to us
+      // whenever sysACLsEnabled=true (SB_POSIXACL).
+      mode &= ~umask;
+      setMode(mode, umask);
    }
 
    // Handle NFSv4 ACL inheritance (independent of POSIX ACLs)
@@ -287,7 +298,20 @@ clean_up:
    if (modEventLoggingEnabled)
       modEventFlusher->add(ModificationEvent_DIRCREATED, newEntryInfo.getEntryID());
 
-   return boost::make_unique<ResponseState>(retVal, std::move(newEntryInfo));
+   if (retVal == FhgfsOpsErr_SUCCESS)
+      invalidate_dentry_by_parent_entryid(parentInfo->getEntryID(), newName);
+
+   auto response = std::make_unique<ResponseState>(retVal, std::move(newEntryInfo));
+   CacheObjectMetadata cacheMeta;
+   StatData statData;
+
+   // the parent's post-op attributes so the client doesn't refetch it
+   if (retVal == FhgfsOpsErr_SUCCESS
+         && isMsgHeaderCompatFeatureFlagSet(MKDIRMSG_COMPAT_FLAG_POSTOPSTAT)
+         && MsgHelperStat::postOpStat(ctx, getParentInfo(), getMsgHeaderUserID(), cacheMeta, statData) )
+      response->setPostOpStat(cacheMeta, statData);
+
+   return response;
 }
 
 std::unique_ptr<MkDirMsgEx::ResponseState> MkDirMsgEx::mkDirSecondary()
@@ -302,14 +326,14 @@ std::unique_ptr<MkDirMsgEx::ResponseState> MkDirMsgEx::mkDirSecondary()
    DirInode* parentDir = metaStore->referenceDir(getParentInfo()->getEntryID(),
       getParentInfo()->getIsBuddyMirrored(), true);
    if(!parentDir)
-      return boost::make_unique<ResponseState>(FhgfsOpsErr_PATHNOTEXISTS, EntryInfo());
+      return std::make_unique<ResponseState>(FhgfsOpsErr_PATHNOTEXISTS, EntryInfo());
 
    retVal = mkDirDentry(*parentDir, getCreatedEntryInfo()->getFileName(), getCreatedEntryInfo(),
       getCreatedEntryInfo()->getIsBuddyMirrored());
 
    metaStore->releaseDir(getParentInfo()->getEntryID());
 
-   return boost::make_unique<ResponseState>(retVal, *getCreatedEntryInfo());
+   return std::make_unique<ResponseState>(retVal, *getCreatedEntryInfo());
 }
 
 FhgfsOpsErr MkDirMsgEx::mkDirDentry(DirInode& parentDir, const std::string& name,

@@ -240,5 +240,5 @@ class FsckChunk
 };
 
 template<>
-struct ListSerializationHasLength<FsckChunk> : boost::false_type {};
+struct ListSerializationHasLength<FsckChunk> : std::false_type {};
 

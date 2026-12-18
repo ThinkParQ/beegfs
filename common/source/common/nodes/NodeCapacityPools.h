@@ -20,7 +20,6 @@ class NodeCapacityPools
       void remove(uint16_t targetID);
 
       void syncPoolsFromLists(const UInt16ListVector& lists);
-      void syncPoolsFromSets(UInt16SetVector& sets);
       UInt16ListVector getPoolsAsLists() const;
 
       void chooseStorageTargets(unsigned numTargets, unsigned minNumRequiredTargets,
@@ -61,23 +60,6 @@ class NodeCapacityPools
       void chooseStorageNodesWithPref(UInt16Set& activeTargets, unsigned numTargets,
          const UInt16List* preferredTargets, bool allowNonPreferredTargets,
          UInt16Vector* outTargets, std::set<uint16_t>& chosenTargets);
-
-   public:
-      // getters & setters
-      bool getDynamicPoolsEnabled() const
-      {
-         return this->useDynamicPools;
-      }
-
-      const DynamicPoolLimits& getPoolLimitsSpace() const
-      {
-         return poolLimitsSpace;
-      }
-
-      const DynamicPoolLimits& getPoolLimitsInodes() const
-      {
-         return poolLimitsInodes;
-      }
 
    private:
       // template inliners

@@ -23,6 +23,10 @@ enum RWLockLockType
    RWLockType_WRITE =  2
 };
 
+// Two-value lock-mode selector taken by RWLockGuard / UniqueRWLock. Named for the former
+// SafeRWLock class (now removed); kept 2-value on purpose so an invalid mode cannot be passed.
+enum SafeRWLockType { SafeRWLock_READ = 0, SafeRWLock_WRITE = 1 };
+
 /**
  * Standard rwlocks with writer preference and special checks to avoid reader starvation.
  *

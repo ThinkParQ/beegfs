@@ -106,7 +106,7 @@ class FsckDBDentryTable
 
             void flush()
             {
-               ssize_t writeRes = ::pwrite(fd, &streamBuf[0], streamBuf.size(), writePos);
+               ssize_t writeRes = ::pwrite(fd, streamBuf.data(), streamBuf.size(), writePos);
                if (writeRes < 0 || size_t(writeRes) < streamBuf.size())
                   throw std::runtime_error("error in flush: " + std::string(strerror(errno)));
 
@@ -117,8 +117,8 @@ class FsckDBDentryTable
 
       struct BulkHandle
       {
-         boost::shared_ptr<Buffer<db::DirEntry> > dentries;
-         boost::shared_ptr<Buffer<ByParent> > byParent;
+         std::shared_ptr<Buffer<db::DirEntry> > dentries;
+         std::shared_ptr<Buffer<ByParent> > byParent;
          NameBuffer* nameBuffer;
       };
 
@@ -160,7 +160,7 @@ class FsckDBDentryTable
       Table<db::DirEntry> table;
       Table<ByParent> byParent;
 
-      std::map<uint64_t, boost::shared_ptr<NameBuffer> > nameBuffers;
+      std::map<uint64_t, std::shared_ptr<NameBuffer> > nameBuffers;
       uint64_t insertSeqNo;
 
       std::map<db::EntryID, NameCacheEntry> nameCache;
@@ -175,7 +175,7 @@ class FsckDBDentryTable
          const std::string& nextNameFile = dbPath + "/dentrynames."
             + StringTk::intToStr(id);
 
-         boost::shared_ptr<NameBuffer> buf = boost::make_shared<NameBuffer>(
+         std::shared_ptr<NameBuffer> buf = std::make_shared<NameBuffer>(
             nextNameFile, id);
          this->nameBuffers[id] = buf;
          return *buf;
@@ -276,18 +276,18 @@ class FsckDBFileInodesTable
 {
    public:
       typedef std::tuple<
-         boost::shared_ptr<Buffer<db::FileInode> >,
-         boost::shared_ptr<Buffer<db::StripeTargets> > > BulkHandle;
+         std::shared_ptr<Buffer<db::FileInode> >,
+         std::shared_ptr<Buffer<db::StripeTargets> > > BulkHandle;
 
       struct UniqueInlinedInode
       {
-         typedef boost::tuple<db::EntryID, uint64_t, uint32_t, int32_t> KeyType;
+         typedef std::tuple<db::EntryID, uint64_t, uint32_t, int32_t> KeyType;
          typedef db::FileInode ProjType;
          typedef int GroupType;
 
          KeyType key(const db::FileInode& fi)
          {
-            return boost::make_tuple(fi.id, fi.saveInode, fi.saveNodeID, fi.saveDevice);
+            return std::make_tuple(fi.id, fi.saveInode, fi.saveNodeID, fi.saveDevice);
          }
 
          db::FileInode project(const db::FileInode& fi)
@@ -379,7 +379,7 @@ class FsckDBFileInodesTable
 class FsckDBDirInodesTable
 {
    public:
-      typedef boost::shared_ptr<Buffer<db::DirInode> > BulkHandle;
+      typedef std::shared_ptr<Buffer<db::DirInode> > BulkHandle;
 
    public:
       FsckDBDirInodesTable(const std::string& dbPath, size_t fragmentSize, bool allowCreate)
@@ -427,7 +427,7 @@ class FsckDBDirInodesTable
 class FsckDBChunksTable
 {
    public:
-      typedef boost::shared_ptr<Buffer<db::Chunk> > BulkHandle;
+      typedef std::shared_ptr<Buffer<db::Chunk> > BulkHandle;
 
    public:
       FsckDBChunksTable(const std::string& dbPath, size_t fragmentSize, bool allowCreate)
@@ -474,7 +474,7 @@ class FsckDBChunksTable
 class FsckDBContDirsTable
 {
    public:
-      typedef boost::shared_ptr<Buffer<db::ContDir> > BulkHandle;
+      typedef std::shared_ptr<Buffer<db::ContDir> > BulkHandle;
 
    public:
       FsckDBContDirsTable(const std::string& dbPath, size_t fragmentSize, bool allowCreate)
@@ -519,7 +519,7 @@ class FsckDBContDirsTable
 class FsckDBFsIDsTable
 {
    public:
-      typedef boost::shared_ptr<Buffer<db::FsID> > BulkHandle;
+      typedef std::shared_ptr<Buffer<db::FsID> > BulkHandle;
 
    public:
       FsckDBFsIDsTable(const std::string& dbPath, size_t fragmentSize, bool allowCreate)
@@ -566,7 +566,7 @@ template<typename Data>
 class FsckUniqueTable
 {
    public:
-      typedef boost::shared_ptr<Buffer<Data> > BulkHandle;
+      typedef std::shared_ptr<Buffer<Data> > BulkHandle;
 
    protected:
       FsckUniqueTable(const std::string& name, size_t bufferSize, bool allowCreate)
@@ -576,7 +576,7 @@ class FsckUniqueTable
    private:
       Set<Data> set;
       size_t bufferSize;
-      std::vector<boost::weak_ptr<Buffer<Data> > > bulkHandles;
+      std::vector<std::weak_ptr<Buffer<Data> > > bulkHandles;
 
    public:
       void clear()

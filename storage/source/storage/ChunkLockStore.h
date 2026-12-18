@@ -1,26 +1,37 @@
 #pragma once
 
 #include <common/Common.h>
-#include <common/threading/Condition.h>
 #include <common/threading/Mutex.h>
+#include <common/threading/RWLockGuard.h>
 #include <common/threading/UniqueRWLock.h>
 #include <common/threading/RWLock.h>
 
+#include <map>
 #include <mutex>
+#include <string>
+
+struct ChunkLock
+{
+   RWLock lock;
+   unsigned refs = 0; // holders and waiters; the entry is erased when this drops to 0
+};
 
 struct ChunkLockStoreContents
 {
-   StringSet lockedChunks;
+   std::map<std::string, ChunkLock> lockedChunks; // only chunks that are held or awaited
    Mutex lockedChunksMutex;
-   Condition chunkUnlockedCondition;
 };
 
 /**
  * Can be used to lock access to a chunk, especially needed for resync; locks will be on a very
  * high, abstract level, as we do only restrict access by chunk ID.
  *
- * "locking" here means we successfully insert an element into a set. If we cannot insert, because
- * an element with the same ID is already present, it means someone else currently holds the lock.
+ * Chunks can be locked exclusively (lockChunk) or shared (lockChunkShared). Shared holders only
+ * exclude exclusive holders, not each other. RWLock prefers writers, so a stream of shared lockers
+ * cannot starve an exclusive one.
+ *
+ * Locks are not reentrant; a thread must not request a chunk lock it already holds in any mode.
+ * A chunk lock must be unlocked by the thread that locked it.
  */
 class ChunkLockStore
 {
@@ -54,7 +65,7 @@ class ChunkLockStore
 
       ChunkLockStoreContents* findTargetLockStore(uint16_t targetID)
       {
-         UniqueRWLock lock(targetsLock, SafeRWLock_READ);
+         RWLockGuard lock(targetsLock, SafeRWLock_READ);
          auto targetsIter = targetsMap.find(targetID);
 
          if (unlikely(targetsIter == targetsMap.end()))
@@ -70,71 +81,75 @@ class ChunkLockStore
          return targetsIter->second.get();
       }
 
-   public:
-      void lockChunk(uint16_t targetID, std::string chunkID)
+      // the reference keeps the entry alive, so the lock can be waited for outside the mutex
+      RWLock& referenceChunk(uint16_t targetID, const std::string& chunkID)
       {
          auto targetLockStore = getOrInsertTargetLockStore(targetID);
 
          const std::lock_guard<Mutex> chunksLock(targetLockStore->lockedChunksMutex);
 
-         // loop until we can insert the chunk lock
-         for( ; ; )
-         {
-            bool insertRes = targetLockStore->lockedChunks.insert(chunkID).second;
-
-            if(insertRes)
-               break; // new lock successfully inserted
-
-            // chunk lock already exists => wait
-            targetLockStore->chunkUnlockedCondition.wait(&targetLockStore->lockedChunksMutex);
-         }
+         ChunkLock& chunk = targetLockStore->lockedChunks[chunkID];
+         chunk.refs++;
+         return chunk.lock;
       }
 
-      void unlockChunk(uint16_t targetID, std::string chunkID)
+      void releaseChunk(uint16_t targetID, const std::string& chunkID)
       {
-         StringSetIter lockChunksIter;
-
          auto targetLockStore = findTargetLockStore(targetID);
          if(unlikely(targetLockStore == nullptr))
             return;
 
-         targetLockStore->lockedChunksMutex.lock();
+         const std::lock_guard<Mutex> chunksLock(targetLockStore->lockedChunksMutex);
 
-         lockChunksIter = targetLockStore->lockedChunks.find(chunkID);
+         auto lockChunksIter = targetLockStore->lockedChunks.find(chunkID);
          if(unlikely(lockChunksIter == targetLockStore->lockedChunks.end() ) )
          {
             LogContext(__func__).log(Log_WARNING,
-               "Tried to unlock chunk, but chunk not found in lock set. Printing backtrace. "
+               "Tried to unlock chunk, but chunk is not locked. Printing backtrace. "
                "targetID: " + StringTk::uintToStr(targetID) + "; "
                "chunkID: " + chunkID);
             LogContext(__func__).logBacktrace();
-
-            goto unlock_chunks;
+            return;
          }
 
-         targetLockStore->lockedChunks.erase(lockChunksIter);
+         lockChunksIter->second.lock.unlock();
 
-         targetLockStore->chunkUnlockedCondition.broadcast(); // notify lock waiters
+         if (!--lockChunksIter->second.refs)
+            targetLockStore->lockedChunks.erase(lockChunksIter);
+      }
 
-      unlock_chunks:
-         targetLockStore->lockedChunksMutex.unlock();
+   public:
+      void lockChunk(uint16_t targetID, const std::string& chunkID)
+      {
+         referenceChunk(targetID, chunkID).writeLock();
+      }
+
+      void unlockChunk(uint16_t targetID, const std::string& chunkID)
+      {
+         releaseChunk(targetID, chunkID);
+      }
+
+      void lockChunkShared(uint16_t targetID, const std::string& chunkID)
+      {
+         referenceChunk(targetID, chunkID).readLock();
+      }
+
+      void unlockChunkShared(uint16_t targetID, const std::string& chunkID)
+      {
+         releaseChunk(targetID, chunkID);
       }
 
    protected:
-      // only used for GenericDebugMsg at the moment
+      // only used for GenericDebugMsg at the moment; counts waiters as well as holders
       size_t getSize(uint16_t targetID)
       {
-         size_t retVal = 0;
-
          auto targetLockStore = findTargetLockStore(targetID);
-         if(targetLockStore) // map does exist
-         {
-            const std::lock_guard<Mutex> chunksLock(targetLockStore->lockedChunksMutex);
+         if(!targetLockStore)
+            return 0;
 
-            retVal = targetLockStore->lockedChunks.size();
-         }
+         const std::lock_guard<Mutex> chunksLock(targetLockStore->lockedChunksMutex);
 
-         return retVal;
+         return targetLockStore->lockedChunks.size();
       }
 
       StringSet getLockStoreCopy(uint16_t targetID)
@@ -146,10 +161,10 @@ class ChunkLockStore
          {
             const std::lock_guard<Mutex> chunksLock(targetLockStore->lockedChunksMutex);
 
-            outLockStore = targetLockStore->lockedChunks;
+            for (const auto& chunk : targetLockStore->lockedChunks)
+               outLockStore.insert(chunk.first);
          }
 
          return outLockStore;
       }
 };
-

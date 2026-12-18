@@ -3,8 +3,6 @@
 
 #include <vector>
 
-#include <boost/shared_ptr.hpp>
-#include <boost/make_shared.hpp>
 
 template<typename Obj>
 class VectorSource
@@ -15,7 +13,7 @@ class VectorSource
 
    public:
       explicit VectorSource(std::vector<Obj>& data)
-         : content(boost::make_shared<std::vector<Obj> >() ), index(-1)
+         : content(std::make_shared<std::vector<Obj> >() ), index(-1)
       {
          data.swap(*content);
       }
@@ -45,7 +43,7 @@ class VectorSource
       }
 
    private:
-      boost::shared_ptr<std::vector<Obj> > content;
+      std::shared_ptr<std::vector<Obj> > content;
       size_t index;
 };
 

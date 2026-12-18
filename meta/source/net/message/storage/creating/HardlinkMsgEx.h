@@ -12,7 +12,7 @@ class HardlinkMsgEx : public MirroredMessage<HardlinkMsg,
    std::tuple<FileIDLock, ParentNameLock, ParentNameLock, FileIDLock>>
 {
    public:
-      typedef ErrorCodeResponseState<HardlinkRespMsg, NETMSGTYPE_Hardlink> ResponseState;
+      typedef PostOpResponseState<HardlinkRespMsg, NETMSGTYPE_Hardlink> ResponseState;
 
       virtual bool processIncoming(ResponseContext& ctx) override;
 

@@ -1,5 +1,6 @@
 #include "UpdateFileAttribsMsgEx.h"
 
+#include <components/InvalWatch.h>
 #include <net/msghelpers/MsgHelperStat.h>
 #include <common/storage/Path.h>
 #include <program/Program.h>
@@ -44,15 +45,20 @@ bool UpdateFileAttribsMsgEx::processIncoming(ResponseContext& ctx)
          inode->setNumHardlinksUnpersistent(iter->getNumHardLinks());
          inode->updateInodeOnDisk(&entryInfo);
 
-         // call the dynamic attribs refresh method
+         // fsck may repair the hardlink count and/or the dynamic attribs. The hardlink count is a
+         // static attrib that the storageVersion-based change check inside refreshDynAttribs cannot
+         // detect, so we disable its invalidation (notifyWatchers=false) and invalidate
+         // unconditionally below.
          FhgfsOpsErr refreshRes = MsgHelperStat::refreshDynAttribs(&entryInfo, true,
-            getMsgHeaderUserID() );
+            getMsgHeaderUserID(), false);
          if (refreshRes != FhgfsOpsErr_SUCCESS)
          {
             LogContext(logContext).log(Log_WARNING, "Failed to update dynamic attributes of file. "
                "entryID: " + iter->getID());
             failedInodes.push_back(*iter);
          }
+         else
+            invalidate_target_by_entryid(entryInfo.getEntryID() );
 
          /* only release it here, as refreshDynAttribs() also takes an inode reference and can
           * do the reference from in-memory data then */

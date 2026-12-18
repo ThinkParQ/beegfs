@@ -118,7 +118,7 @@ void BuddyResyncJob::run()
    {
       Worker* worker = *iter;
       PersonalWorkQueue* personalQueue = worker->getPersonalWorkQueue();
-      MultiWorkQueue* workQueue = worker->getWorkQueue();
+      AbstractWorkQueue* workQueue = worker->getWorkQueue();
       IncSyncedCounterWork* incCounterWork = new IncSyncedCounterWork(&numReadyWorkers);
 
       workQueue->addPersonalWork(incCounterWork, personalQueue);

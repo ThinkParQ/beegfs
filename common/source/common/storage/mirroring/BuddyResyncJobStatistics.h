@@ -41,11 +41,6 @@ class BuddyResyncJobStatistics
       BuddyResyncJobState state;
       int64_t startTime;
       int64_t endTime;
-
-   public:
-      BuddyResyncJobState getState() const { return state; }
-      int64_t getStartTime() const { return startTime; }
-      int64_t getEndTime() const { return endTime; }
 };
 
 class StorageBuddyResyncJobStatistics : public BuddyResyncJobStatistics
@@ -102,16 +97,6 @@ class StorageBuddyResyncJobStatistics : public BuddyResyncJobStatistics
       uint64_t syncedDirs;
       uint64_t errorFiles;
       uint64_t errorDirs;
-
-   public:
-      uint64_t getDiscoveredDirs() const { return discoveredDirs; }
-      uint64_t getDiscoveredFiles() const { return discoveredFiles; }
-      uint64_t getMatchedDirs() const { return matchedDirs; }
-      uint64_t getMatchedFiles() const { return matchedFiles; }
-      uint64_t getSyncedDirs() const { return syncedDirs; }
-      uint64_t getSyncedFiles() const { return syncedFiles; }
-      uint64_t getErrorDirs() const { return errorDirs; }
-      uint64_t getErrorFiles() const { return errorFiles; }
 };
 
 class MetaBuddyResyncJobStatistics : public BuddyResyncJobStatistics
@@ -184,18 +169,5 @@ class MetaBuddyResyncJobStatistics : public BuddyResyncJobStatistics
 
       uint64_t modObjectsSynced;
       uint64_t modSyncErrors;
-
-   public:
-      uint64_t getDirsDiscovered() { return dirsDiscovered; }
-      uint64_t getGatherErrors() { return gatherErrors; }
-      uint64_t getDirsSynced() { return dirsSynced; }
-      uint64_t getFilesSynced() { return filesSynced; }
-      uint64_t getDirErrors() { return dirErrors; }
-      uint64_t getFileErrors() { return fileErrors; }
-      uint64_t getSessionsToSync() { return sessionsToSync; }
-      uint64_t getSessionsSynced() { return sessionsSynced; }
-      bool getSessionSyncErrors() { return sessionSyncErrors; }
-      uint64_t getModObjectsSynced() { return modObjectsSynced; }
-      uint64_t getModSyncErrors() { return modSyncErrors; }
 };
 

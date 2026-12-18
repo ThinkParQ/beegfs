@@ -12,6 +12,9 @@
 #define CLOSEFILEMSG_FLAG_DYNATTRIBS         4 // has dynattribs for secondary
 #define CLOSEFILEMSG_FLAG_HAS_EVENT          8 /* contains file event logging information */
 
+// client asks for the file's post-op stat data in the response (compat: older metas ignore it)
+#define CLOSEFILEMSG_COMPAT_FLAG_POSTOPSTAT 1
+
 class CloseFileMsg : public MirroredMessageBase<CloseFileMsg>
 {
    public:

@@ -15,6 +15,8 @@ bool LookupIntentRespMsg_deserializePayload(NetMessage* this, DeserializeCtx* ct
    // pre-initialize
    thisCast->lookupResult = FhgfsOpsErr_INTERNAL;
    thisCast->createResult = FhgfsOpsErr_INTERNAL;
+   thisCast->inodeInvalVersion  = 0;  // stays 0 if meta sent none
+   thisCast->dentryInvalVersion = 0;
 
    // responseFlags
    if(!Serialization_deserializeInt(ctx, &thisCast->responseFlags) )
@@ -83,6 +85,26 @@ bool LookupIntentRespMsg_deserializePayload(NetMessage* this, DeserializeCtx* ct
       }
    }
 
+   if (NetMessage_isMsgHeaderCompatFeatureFlagSet(this,
+      LOOKUPINTENTRESPMSG_COMPATFLAG_HAS_CACHEIDS))
+   {
+      if (!Serialization_deserializeUInt64(ctx, &thisCast->inodeCacheId))
+         return false;
+      if (!Serialization_deserializeUInt64(ctx, &thisCast->inodeInvalVersion))
+         return false;
+      if (!Serialization_deserializeUInt64(ctx, &thisCast->dentryCacheId))
+         return false;
+      if (!Serialization_deserializeUInt64(ctx, &thisCast->dentryInvalVersion))
+         return false;
+   }
+
+   if (NetMessage_isMsgHeaderCompatFeatureFlagSet(this,
+      LOOKUPINTENTRESPMSG_COMPATFLAG_HAS_PARENTPOSTOPSTAT))
+   {
+      if (!CacheObjectMetadata_deserialize(ctx, &thisCast->parentCacheMeta)
+            || !StatData_deserialize(ctx, &thisCast->parentStatData) )
+         return false;
+   }
 
    return true;
 }

@@ -220,13 +220,33 @@ int ProcFsHelper_readV2_status(struct seq_file* file, App* app)
 
 int ProcFsHelper_readV2_cacheStats(struct seq_file* file, App* app)
 {
-   u64 hits = atomic64_read(&app->inodeCacheHits);
-   u64 misses = atomic64_read(&app->inodeCacheMisses);
-   u64 invalidations = atomic64_read(&app->numRemoteInvals);
-
-   seq_printf(file, "inodeCacheHits: %llu\n", hits);
-   seq_printf(file, "inodeCacheMisses: %llu\n", misses);
-   seq_printf(file, "inodeCacheInvalidations: %llu\n", invalidations);
+   seq_printf(file, "inodeCacheHits: %llu\n",
+      (u64) atomic64_read(&app->inodeCacheHits));
+   seq_printf(file, "inodeCacheMisses: %llu\n",
+      (u64) atomic64_read(&app->inodeCacheMisses));
+   seq_printf(file, "nfs4AclCacheHits: %llu\n",
+      (u64) atomic64_read(&app->nfs4AclCacheHits));
+   seq_printf(file, "nfs4AclCacheMisses: %llu\n",
+      (u64) atomic64_read(&app->nfs4AclCacheMisses));
+   seq_printf(file, "inodeCacheInvalidations: %llu\n",
+   /*  numRemoteInvals is the combined (inode + dentry) volume. */
+      (u64) atomic64_read(&app->numRemoteInvals));
+   seq_printf(file, "dentryCacheHits: %llu\n",
+      (u64) atomic64_read(&app->dentryCacheHits));
+   seq_printf(file, "dentryCacheMisses: %llu\n",
+      (u64) atomic64_read(&app->dentryCacheMisses));
+   seq_printf(file, "invalidationsInode: %llu\n",
+      (u64) atomic64_read(&app->numInvalsInode));
+   seq_printf(file, "invalidationsDentry: %llu\n",
+      (u64) atomic64_read(&app->numInvalsDentry));
+   seq_printf(file, "subscribedInodes: %llu\n",
+      (u64) atomic64_read(&app->numSubscribedInodes));
+   seq_printf(file, "subscribedDentries: %llu\n",
+      (u64) atomic64_read(&app->numSubscribedDentries));
+   seq_printf(file, "sessionFlips: %llu\n",
+      (u64) atomic64_read(&app->numSessionFlips));
+   seq_printf(file, "hubDeaths: %llu\n",
+      (u64) atomic64_read(&app->numHubDeaths));
 
    return 0;
 }

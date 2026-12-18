@@ -1,7 +1,5 @@
-#include <app/App.h>
 #include <common/app/log/LogContext.h>
 #include <common/toolkit/StorageTk.h>
-#include <program/Program.h>
 #include "QuotaBlockDevice.h"
 
 #include <sys/stat.h>
@@ -23,45 +21,13 @@ QuotaBlockDevice QuotaBlockDevice::getBlockDeviceOfTarget(const std::string& tar
    const auto mountFound = StorageTk::findMountForPath(targetPath);
    if (mountFound.first)
    {
-      QuotaBlockDevice blockDevice(mountFound.second.path,
-                                   mountFound.second.device,
-                                   getFsType(targetPath),
-                                   targetPath);
-
-      // check if the installed libzfs is compatible with implementation
-      if(blockDevice.getFsType() == QuotaBlockDeviceFsType_ZFS)
-      {
-         // note: if the installed zfslib doesn't support inode quota,
-         // QuotaBlockDeviceFsType_ZFSOLD will be set inside of checkRequiredLibZfsFunctions
-         if(!Program::getApp()->isDlOpenHandleLibZfsValid() )
-            QuotaTk::checkRequiredLibZfsFunctions(&blockDevice, targetNumID);
-      }
+      QuotaBlockDevice blockDevice(mountFound.second.device, getFsType(targetPath));
 
       return blockDevice;
    }
 
    return {};
 }
-
-/**
- * checks all storage target paths and creates a QuotaBlockDevice
- *
- * @param targetPaths list with the paths of the storage target to check for enabled quota
- * @param outBlockDevices the list with all QuotaBlockDevice
- */
-void QuotaBlockDevice::getBlockDevicesOfTargets(TargetPathMap* targetPaths,
-   QuotaBlockDeviceMap* outBlockDevices)
-{
-   for(TargetPathMapIter iter = targetPaths->begin(); iter != targetPaths->end(); iter++)
-   {
-      uint16_t targetNumID =  iter->first;
-      std::string storageTargetPath = iter->second;
-
-      QuotaBlockDevice blockDevice = getBlockDeviceOfTarget(storageTargetPath, targetNumID);
-      outBlockDevices->insert(QuotaBlockDeviceMapVal(targetNumID, blockDevice) );
-   }
-}
-
 
 QuotaInodeSupport QuotaBlockDevice::quotaInodeSupportFromBlockDevice() const
 {
@@ -73,9 +39,6 @@ QuotaInodeSupport QuotaBlockDevice::quotaInodeSupportFromBlockDevice() const
          break;
       case QuotaBlockDeviceFsType_ZFS:
          return QuotaInodeSupport_ALL_BLOCKDEVICES;
-         break;
-      case QuotaBlockDeviceFsType_ZFSOLD:
-         return QuotaInodeSupport_NO_BLOCKDEVICES;
          break;
       default:
          return QuotaInodeSupport_UNKNOWN;

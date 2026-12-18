@@ -3,11 +3,11 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <vector>
 
-#include <boost/scoped_array.hpp>
 #include <fcntl.h>
 #include <stdio.h>
 #include <string.h>
@@ -239,7 +239,7 @@ class SetFragment {
          if(sorted)
             return;
 
-         boost::scoped_array<Data> data(new Data[size()]);
+         auto data = std::make_unique<Data[]>(size());
 
          if(readBlock(data.get(), size(), 0) < size() )
             throw 42;

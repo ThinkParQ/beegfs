@@ -11,7 +11,7 @@ static inline void GetEntryInfoMsg_init(GetEntryInfoMsg* this);
 static inline void GetEntryInfoMsg_initFromEntryInfo(GetEntryInfoMsg* this,
       const EntryInfo* entryInfo);
 
-extern void GetEntryInfoMsg_serializePayload(NetMessage* this, SerializeCtx* ctx);
+void GetEntryInfoMsg_serializePayload(NetMessage* this, SerializeCtx* ctx);
 
 struct GetEntryInfoMsg
 {

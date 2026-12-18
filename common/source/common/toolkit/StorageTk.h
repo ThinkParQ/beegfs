@@ -30,6 +30,9 @@
 #define STORAGETK_SESSIONS_BACKUP_FILE_NAME  "sessions" /* contains session backup information */
 #define STORAGETK_MSESSIONS_BACKUP_FILE_NAME "mirroredSessions" /* mirror session backup information */
 
+constexpr const char* STORAGETK_BEEGFS_UUID_FILENAME = "beegfsUUID"; /* BeeGFS UUID, from the mgmtd */
+constexpr const char* STORAGETK_REG_TOKEN_FILENAME = "registrationToken"; /* token used to register */
+
 
 #define STORAGETK_FILEID_TIMESTAMP_SHIFTBITS  32 /* timestamp is shifted by this number of bits */
 
@@ -101,7 +104,9 @@ class StorageTk
       static void deprecateNodeStringIDFiles(const std::string pathStr);
 
       static void readTargetIDFile(const std::string pathStr, std::string* outTargetID);
-      static std::string readOrCreateRegistrationToken(const std::string pathStr, const NumNodeID localNodeID);
+      static std::string readFirstValue(const std::string dirPathStr, const std::string filename);
+      static void createBeegfsUUIDFile(const std::string dirPathStr, const std::string& beegfsUUID);
+      static std::string readOrCreateRegistrationToken(const std::string dirPathStr, const NumNodeID localNodeID);
       static void readOrCreateTargetIDFile(const std::string pathStr, const NumNodeID localNodeID,
          std::string* outTargetID);
       static void readNumIDFile(const std::string pathStr, const std::string filename,
@@ -129,9 +134,6 @@ class StorageTk
       static struct dirent* readdirFilteredEx(DIR* dirp, bool filterDots, bool filterFSIDsDir);
       static void readCompleteDir(const char* path, StringList* outNames);
 
-      static void updateDynamicFileInodeAttribs(ChunkFileInfoVec& fileInfoVec,
-         StripePattern* stripePattern, StatData* outStatData);
-
       static void getChunkDirChunkFilePath(const PathInfo* pathInfo, std::string entryID,
          bool hasOrigFeature, Path& outChunkDirPath, std::string& outChunkFilePathStr);
 
@@ -154,9 +156,6 @@ class StorageTk
 
       template<typename NumericT> static std::pair<FhgfsOpsErr,NumericT> readNumFromFile
                                          (const std::string& pathStr, const std::string& filename);
-
-      static FhgfsOpsErr readFileAsList(const std::string& pathStr, const std::string& filename,
-         StringList& outLines);
 
    public:
       // inliners
@@ -252,18 +251,6 @@ class StorageTk
           idCounter.set( (uint64_t)currentSysTimeSecs << STORAGETK_FILEID_TIMESTAMP_SHIFTBITS);
        }
 
-      /**
-       * According to linux-src/include/linux/fs.h we can convert from the file mode as provided in
-       * 'struct stat' by the field 'st_mode' to the file type as given by
-       * 'struct dirent' in the field 'd_type' by some bit magic operations
-       */
-      static int modeToDentryType(int mode)
-      {
-         int dentryType = (mode >> 12) & 15;
-
-         return dentryType;
-      }
-
       static void getHashes(const std::string hashStr, size_t numHashesLevel1,
           size_t numHashesLevel2, uint16_t& outHashLevel1, uint16_t& outHashLevel2)
       {
@@ -273,19 +260,6 @@ class StorageTk
          outHashLevel2 =  ((uint16_t) checksum)         % numHashesLevel2;
       }
 
-
-      static unsigned getChunkHash(const std::string id,
-         size_t numHashesLevel1, size_t numHashesLevel2)
-      {
-         uint16_t hashLevel1;
-         uint16_t hashLevel2;
-
-         getHashes(id, numHashesLevel1, numHashesLevel2, hashLevel1, hashLevel2);
-
-         unsigned outHash = ( (unsigned (hashLevel1)) << 16) + hashLevel2;
-
-         return outHash;
-      }
 
       /**
        * Get complete path to entryID for chunk files.
@@ -505,33 +479,6 @@ class StorageTk
          }
 
          return entryType;
-      }
-
-      /**
-       * @param outFileExisted may be NULL, will be set to true if the file was actually created,
-       *    false on error or if it already existed before.
-       */
-      static bool createFile(std::string path, int* outErrno = NULL, bool* outFileCreated = NULL)
-      {
-         SAFE_ASSIGN(outFileCreated, false);
-
-         int fd = open(path.c_str(), O_CREAT | O_EXCL, S_IRWXU | S_IRGRP | S_IWGRP | S_IROTH);
-
-         if(fd == -1)
-         { // error
-            SAFE_ASSIGN(outErrno, errno);
-
-            if(errno == EEXIST) // exists is no error
-               return true;
-
-            return false;
-         }
-
-         close(fd);
-
-         SAFE_ASSIGN(outFileCreated, true);
-
-         return true;
       }
 
 };

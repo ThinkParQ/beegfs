@@ -45,7 +45,11 @@ std::unique_ptr<MirroredMessageResponseState> StatMsgEx::executeLocally(Response
 
    EntryInfo* entryInfo = this->getEntryInfo();
 
-   add_target_watch_for_connected_watcher(ctx, entryInfo);
+   // Subscribe before reading the stat data below, and report the version as of that point.
+   // Those two are made atomic by target->mutex inside add_target_watch(), not by *shared* FileIDLock from this message
+   // so a concurrent stat of the same entry can invalidate via refreshDynAttribs().
+   uint64_t invalVersion = 0;
+   CacheId inodeCid = mint_inode_cacheid_for_connected_watcher(ctx, entryInfo, &invalVersion);
 
    if (entryInfo->getParentEntryID().empty() || (entryInfo->getEntryID() == META_ROOTDIR_ID_STR) )
    { // special case: stat for root directory
@@ -59,15 +63,19 @@ std::unique_ptr<MirroredMessageResponseState> StatMsgEx::executeLocally(Response
 
    LOG_DBG(GENERAL, DEBUG, "", statRes);
 
+   if (statRes != FhgfsOpsErr_SUCCESS)
+      statData.setAllFake();
    resp.setStatResult(statRes);
    resp.setStatData(statData);
+   resp.setInodeCacheId(inodeCid);
+   resp.setInvalVersion(invalVersion);
 
    if (isMsgHeaderFeatureFlagSet(STATMSG_FLAG_GET_PARENTINFO) && parentNodeID)
       resp.setParentInfo(parentNodeID, parentEntryID);
 
    updateNodeOp(ctx, MetaOpCounter_STAT);
 
-   return boost::make_unique<ResponseState>(std::move(resp));
+   return std::make_unique<ResponseState>(std::move(resp));
 }
 
 FhgfsOpsErr StatMsgEx::statRoot(StatData& outStatData)

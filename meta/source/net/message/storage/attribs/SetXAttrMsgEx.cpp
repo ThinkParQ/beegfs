@@ -1,5 +1,6 @@
 #include <program/Program.h>
 #include <common/net/message/storage/attribs/SetXAttrRespMsg.h>
+#include <net/msghelpers/MsgHelperStat.h>
 #include <net/msghelpers/MsgHelperXAttr.h>
 #include <session/EntryLock.h>
 #include "SetXAttrMsgEx.h"
@@ -53,7 +54,7 @@ std::unique_ptr<MirroredMessageResponseState> SetXAttrMsgEx::executeLocally(Resp
    {
       LOG(GENERAL, ERR,
             "Received a SetXAttrMsg, but client-side extended attributes are disabled in config.");
-      return boost::make_unique<ResponseState>(FhgfsOpsErr_NOTSUPP);
+      return std::make_unique<ResponseState>(FhgfsOpsErr_NOTSUPP);
    }
 
    auto setXAttrRes = MsgHelperXAttr::setxattr(getEntryInfo(), getName(), getValue(), getFlags());
@@ -83,7 +84,18 @@ std::unique_ptr<MirroredMessageResponseState> SetXAttrMsgEx::executeLocally(Resp
       }
    }
 
-   return boost::make_unique<ResponseState>(setXAttrRes);
+   auto response = std::make_unique<ResponseState>(setXAttrRes);
+   CacheObjectMetadata cacheMeta;
+   StatData statData;
+
+   // post-op attributes so the client doesn't refetch
+   if (!isSecondary && setXAttrRes == FhgfsOpsErr_SUCCESS
+         && isMsgHeaderCompatFeatureFlagSet(SETXATTRMSG_COMPAT_FLAG_POSTOPSTAT)
+         && MsgHelperStat::postOpStat(ctx, getEntryInfo(), getMsgHeaderUserID(), cacheMeta,
+            statData) )
+      response->setPostOpStat(cacheMeta, statData);
+
+   return response;
 }
 
 void SetXAttrMsgEx::forwardToSecondary(ResponseContext& ctx)

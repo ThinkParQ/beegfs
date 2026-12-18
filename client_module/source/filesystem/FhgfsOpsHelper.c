@@ -128,11 +128,14 @@ ssize_t FhgfsOpsHelper_appendfileVecOffset(FhgfsInode* fhgfsInode, struct iov_it
 
    // get current file size from servers...
 
-   FhgfsInode_entryInfoReadLock(fhgfsInode); // LOCK EntryInfo
+   {
+      FhgfsInode_entryInfoReadLock(fhgfsInode); // LOCK EntryInfo
 
-   statRes = FhgfsOpsRemoting_statDirect(app, FhgfsInode_getEntryInfo(fhgfsInode), &fhgfsStat);
+      statRes = FhgfsOpsRemoting_statAndGetParentInfo(app,
+         FhgfsInode_getEntryInfo(fhgfsInode), &fhgfsStat, NULL, NULL, NULL);
 
-   FhgfsInode_entryInfoReadUnlock(fhgfsInode); // UNLOCK EntryInfo
+      FhgfsInode_entryInfoReadUnlock(fhgfsInode); // UNLOCK EntryInfo
+   }
 
    if(unlikely(statRes != FhgfsOpsErr_SUCCESS) )
    { // remote stat error
@@ -1002,10 +1005,12 @@ void FhgfsOpsHelper_getRelativeLinkStr(const char* pathFromStr, const char* path
  * Note: creates the symlink as a normal file and writes the target to it
  *
  * @param mode access mode (permission flags)
+ * @param outCacheMeta see FhgfsOpsRemoting_mkfile()
  * @return 0 on success, negative linux error code otherwise
  */
 int FhgfsOpsHelper_symlink(App* app, const EntryInfo* parentInfo, const char* to,
-   struct CreateInfo* createInfo, EntryInfo* outEntryInfo)
+   struct CreateInfo* createInfo, EntryInfo* outEntryInfo, CacheObjectMetadata* outCacheMeta,
+   fhgfs_stat* outPostOpStat)
 {
    int retVal = 0;
 
@@ -1029,7 +1034,8 @@ int FhgfsOpsHelper_symlink(App* app, const EntryInfo* parentInfo, const char* to
    // created) - mkfile would generate its own event if createInfo->fileEvent was set.
    event = createInfo->fileEvent;
    createInfo->fileEvent = NULL;
-   mkRes = FhgfsOpsRemoting_mkfile(app, parentInfo, createInfo, outEntryInfo);
+   mkRes = FhgfsOpsRemoting_mkfile(app, parentInfo, createInfo, outEntryInfo, outCacheMeta,
+      outPostOpStat);
    createInfo->fileEvent = event;
    if(mkRes != FhgfsOpsErr_SUCCESS)
    { // error
@@ -1046,7 +1052,7 @@ int FhgfsOpsHelper_symlink(App* app, const EntryInfo* parentInfo, const char* to
    openRes = FhgfsOpsRemoting_openfile(outEntryInfo, &ioInfo, NULL, NULL);
    if(openRes != FhgfsOpsErr_SUCCESS)
    { // error
-      FhgfsOpsRemoting_unlinkfile(app, parentInfo, createInfo->entryName, NULL);
+      FhgfsOpsRemoting_unlinkfile(app, parentInfo, createInfo->entryName, NULL, NULL, NULL);
 
       retVal = FhgfsOpsErr_toSysErr(openRes);
       goto err_cleanup_open;
@@ -1066,8 +1072,8 @@ int FhgfsOpsHelper_symlink(App* app, const EntryInfo* parentInfo, const char* to
    writeRes = FhgfsOpsRemoting_writefile_kernel(to, toStrLen, 0, &ioInfo);
    if(writeRes < (ssize_t)toStrLen)
    { // error
-      FhgfsOpsHelper_closefileWithAsyncRetry(outEntryInfo, &ioInfo, NULL);
-      FhgfsOpsRemoting_unlinkfile(app, parentInfo, createInfo->entryName, NULL);
+      FhgfsOpsHelper_closefileWithAsyncRetry(outEntryInfo, &ioInfo, NULL, NULL, NULL);
+      FhgfsOpsRemoting_unlinkfile(app, parentInfo, createInfo->entryName, NULL, NULL, NULL);
 
       retVal = (writeRes < 0) ? FhgfsOpsErr_toSysErr(-writeRes) : FhgfsOpsErr_INTERNAL;
       goto err_cleanup_open;
@@ -1079,7 +1085,7 @@ int FhgfsOpsHelper_symlink(App* app, const EntryInfo* parentInfo, const char* to
    // callee frees fileEvent and wants a non-const pointer to signify this. callers of _symlink
    // must be aware of this and not free the fileEvent themselves
    closeRes = FhgfsOpsHelper_closefileWithAsyncRetry(outEntryInfo, &ioInfo,
-         (struct FileEvent*) createInfo->fileEvent);
+         (struct FileEvent*) createInfo->fileEvent, NULL, NULL);
 
    if(closeRes != FhgfsOpsErr_SUCCESS)
    { // error
@@ -1157,7 +1163,7 @@ ssize_t FhgfsOpsHelper_readStateless(App* app, const EntryInfo* entryInfo,
    readRes = FhgfsOpsRemoting_readfileVec(iter, size, offset, &ioInfo, NULL);
    if(readRes < 0)
    { // error
-      FhgfsOpsHelper_closefileWithAsyncRetry(entryInfo, &ioInfo, NULL);
+      FhgfsOpsHelper_closefileWithAsyncRetry(entryInfo, &ioInfo, NULL, NULL, NULL);
 
       retVal = FhgfsOpsErr_toSysErr(-readRes);
       goto clean_up_open;
@@ -1167,7 +1173,7 @@ ssize_t FhgfsOpsHelper_readStateless(App* app, const EntryInfo* entryInfo,
 
    // close the file
 
-   closeRes = FhgfsOpsHelper_closefileWithAsyncRetry(entryInfo, &ioInfo, NULL);
+   closeRes = FhgfsOpsHelper_closefileWithAsyncRetry(entryInfo, &ioInfo, NULL, NULL, NULL);
 
    if(closeRes != FhgfsOpsErr_SUCCESS)
    { // error
@@ -1294,7 +1300,7 @@ ssize_t FhgfsOpsHelper_writeStateless(App* app, const EntryInfo* entryInfo,
    writeRes = FhgfsOpsRemoting_writefileVec(iter, offset, &ioInfo, false);
    if(writeRes < 0)
    { // error
-      FhgfsOpsHelper_closefileWithAsyncRetry(entryInfo, &ioInfo, NULL);
+      FhgfsOpsHelper_closefileWithAsyncRetry(entryInfo, &ioInfo, NULL, NULL, NULL);
 
       retVal = FhgfsOpsErr_toSysErr(-writeRes);
       goto clean_up_open;
@@ -1304,7 +1310,7 @@ ssize_t FhgfsOpsHelper_writeStateless(App* app, const EntryInfo* entryInfo,
 
    // close file
 
-   closeRes = FhgfsOpsHelper_closefileWithAsyncRetry(entryInfo, &ioInfo, NULL);
+   closeRes = FhgfsOpsHelper_closefileWithAsyncRetry(entryInfo, &ioInfo, NULL, NULL, NULL);
 
    if(closeRes != FhgfsOpsErr_SUCCESS)
    { // error

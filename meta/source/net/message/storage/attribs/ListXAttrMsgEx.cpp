@@ -40,6 +40,7 @@ std::unique_ptr<MirroredMessageResponseState> ListXAttrMsgEx::executeLocally(Res
    StringVector xAttrVec;
    FhgfsOpsErr listXAttrRes;
 
+   CacheId inodeCid = CACHE_ID_NONE;
    if (!config->getStoreClientXAttrs() )
    {
       LogContext(logContext).log(Log_ERR,
@@ -48,7 +49,7 @@ std::unique_ptr<MirroredMessageResponseState> ListXAttrMsgEx::executeLocally(Res
       listXAttrRes = FhgfsOpsErr_NOTSUPP;
       goto resp;
    }
-   add_target_watch_for_connected_watcher(ctx, entryInfo);
+   inodeCid = mint_inode_cacheid_for_connected_watcher(ctx, entryInfo);
 
    std::tie(listXAttrRes, xAttrVec) = MsgHelperXAttr::listxattr(entryInfo);
 
@@ -73,9 +74,10 @@ resp:
    resp.setListXAttrValue(xAttrVec);
    resp.setSize(listSize);
    resp.setListXAttrResult(listXAttrRes);
+   resp.setInodeCacheId(inodeCid);
 
    app->getNodeOpStats()->updateNodeOp(ctx.getSocket()->getPeerIP(), MetaOpCounter_LISTXATTR,
          getMsgHeaderUserID() );
 
-   return boost::make_unique<ResponseState>(std::move(resp));
+   return std::make_unique<ResponseState>(std::move(resp));
 }

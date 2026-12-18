@@ -6,11 +6,16 @@
 #include <common/toolkit/StorageTk.h>
 #include <common/toolkit/StringTk.h>
 #include <common/toolkit/ZipIterator.h>
+#include <net/msghelpers/MsgHelperIO.h>
 #include <program/Program.h>
+#include <toolkit/NVMeDetect.h>
 #include <toolkit/StorageTkEx.h>
 #include "StorageTargets.h"
 
 #include <boost/lexical_cast.hpp>
+
+#include <fcntl.h>
+#include <sys/stat.h>
 
 
 #define STORAGETARGETS_TARGETDIR_MKDIR_MODE (S_IRWXU)
@@ -18,7 +23,6 @@
 
 #define BUDDY_NEEDS_RESYNC_FILENAME        ".buddyneedsresync"
 #define LAST_BUDDY_COMM_TIMESTAMP_FILENAME ".lastbuddycomm"
-
 
 StorageTarget::StorageTarget(Path path, uint16_t targetID, TimerQueue& timerQueue,
       NodeStoreServers& mgmtNodes, MirrorBuddyGroupMapper& buddyGroupMapper):
@@ -34,6 +38,17 @@ StorageTarget::StorageTarget(Path path, uint16_t targetID, TimerQueue& timerQueu
    if (!chunkFD.valid())
       throw std::system_error(errno, std::system_category(), chunkPath.str());
 
+   const size_t dioAlign = MsgHelperIO::detectDirectIOAlignment(*chunkFD,
+         std::filesystem::path(this->path.str()));
+   directIOCapable_ = MsgHelperIO::isSupportedDIOAlign(dioAlign);
+   logicalBlockSize = directIOCapable_ ? dioAlign : 512; // 512: never 0, it is used for modulo
+   if (!directIOCapable_)
+      LOG(GENERAL, NOTICE, "Direct IO disabled for storage target, O_DIRECT alignment unknown "
+            "or unsupported.", ("targetID", targetID), ("path", this->path.str()),
+            ("alignment", dioAlign));
+   else
+      LOG(GENERAL, DEBUG, "Direct IO alignment.", ("targetID", targetID), ("alignment", dioAlign));
+
    // mirror chunks path
 
    const auto mirrorPath = this->path / CONFIG_BUDDYMIRROR_SUBDIR_NAME;
@@ -41,9 +56,14 @@ StorageTarget::StorageTarget(Path path, uint16_t targetID, TimerQueue& timerQueu
    if (!mirrorFD.valid())
       throw std::system_error(errno, std::system_category(), mirrorPath.str());
 
+   isOnNVMe_ = NVMeDetect::isPathOnNVMe(std::filesystem::path(this->path.str()));
+   LOG(GENERAL, DEBUG, "StorageTarget ", ("id: ", targetID),
+         (" path: ", this->path.str()),
+         (" is on NVMe: ", (isOnNVMe_ ? "true" : "false")));
+
    quotaBlockDevice = QuotaBlockDevice::getBlockDeviceOfTarget(this->path.str(), targetID);
 
-   if (buddyNeedsResyncFile.read().get_value_or(0) & BUDDY_RESYNC_UNACKED_FLAG)
+   if (buddyNeedsResyncFile.read().value_or(0) & BUDDY_RESYNC_UNACKED_FLAG)
    {
       setBuddyNeedsResyncEntry = timerQueue.enqueue(std::chrono::seconds(0), [this] {
          retrySetBuddyNeedsResyncComm();
@@ -87,7 +107,7 @@ void StorageTarget::setBuddyNeedsResync(bool needsResync)
 {
    const RWLockGuard lock(rwlock, SafeRWLock_WRITE);
 
-   const auto oldState = buddyNeedsResyncFile.read().get_value_or(BUDDY_RESYNC_NOT_REQUIRED);
+   const auto oldState = buddyNeedsResyncFile.read().value_or(BUDDY_RESYNC_NOT_REQUIRED);
    const auto newState = needsResync
       ? BUDDY_RESYNC_REQUIRED_UNACKED
       : BUDDY_RESYNC_NOT_REQUIRED_UNACKED;
@@ -121,7 +141,7 @@ bool StorageTarget::setBuddyNeedsResyncComm()
    // retrySetBuddyNeedsResyncComm. always reading the current state and sending that fixes this:
    // if the state is not unacked we can return without doing anything, and if it is nobody can
    // change it while we are using it.
-   const auto state = buddyNeedsResyncFile.read().get_value_or(BUDDY_RESYNC_NOT_REQUIRED);
+   const auto state = buddyNeedsResyncFile.read().value_or(BUDDY_RESYNC_NOT_REQUIRED);
    const bool needsResync = state & BUDDY_RESYNC_REQUIRED_FLAG;
 
    if (!(state & BUDDY_RESYNC_UNACKED_FLAG))

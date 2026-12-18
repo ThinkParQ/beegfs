@@ -817,24 +817,25 @@ void __InternodeSyncer_updateTargetStatesAndBuddyGroups(InternodeSyncer* this, N
    {
       if (nodeType == NODETYPE_Meta && this->app->invalReader)
       {
+         // Notify meta threads about state transitions
          struct TargetStateMapping* stateMap;
-
-         /*
-         * handling of the reachability transition case,
-         * thread was shutdown due to node being offline,
-         * but now the node is ONLINE again.
-         */
          list_for_each_entry(stateMap, &states, _list)
          {
             CombinedTargetState oldState;
             bool hadOldState = TargetStateStore_getState(targetStateStore,
                stateMap->targetID, &oldState);
-
-            if (stateMap->reachabilityState == TargetReachabilityState_ONLINE &&
-               (!hadOldState || oldState.reachabilityState != TargetReachabilityState_ONLINE))
+            if (! hadOldState || oldState.reachabilityState != stateMap->reachabilityState)
             {
-               InvalReader_startMetaThread(this->app->invalReader,
-                  (NumNodeID){ stateMap->targetID });
+               NumNodeID nodeID = { stateMap->targetID };
+               if (stateMap->reachabilityState == TargetReachabilityState_ONLINE)
+               {
+                  InvalReader_startMetaThread(this->app->invalReader, nodeID);
+               }
+               else /*if (stateMap->reachabilityState == TargetReachabilityState_OFFLINE ||
+                     stateMap->reachabilityState == TargetReachabilityState_POFFLINE)*/
+               {
+                  InvalReader_stopMetaThread(this->app->invalReader, nodeID);
+               }
             }
          }
       }
@@ -934,7 +935,7 @@ void __InternodeSyncer_delayedCloseComm(InternodeSyncer* this)
       Mutex_unlock(&this->delayedCloseMutex); // U N L O C K
 
       closeRes = FhgfsOpsRemoting_closefileEx(entryInfo, &ioInfo, false,
-            currentClose->hasEvent ? &currentClose->event : NULL);
+            currentClose->hasEvent ? &currentClose->event : NULL, NULL, NULL);
 
       Mutex_lock(&this->delayedCloseMutex); // R E L O C K
 

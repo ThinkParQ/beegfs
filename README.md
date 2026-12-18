@@ -50,7 +50,7 @@ Before building BeeGFS, install the following dependency packages:
 ### Red Hat / CentOS
 ```
 $ yum install libuuid-devel libibverbs-devel librdmacm-devel libattr-devel redhat-rpm-config \
-  rpm-build xfsprogs-devel zlib-devel gcc-c++ gcc \
+  rpm-build xfsprogs-devel zlib-devel gcc-c++ gcc cmake \
   redhat-lsb-core unzip libcurl-devel elfutils-libelf-devel kernel-devel \
   libblkid-devel libnl3-devel
 ```
@@ -99,7 +99,7 @@ $ mk-build-deps --install debian/control
 
 Run this command to install the required packages:
 ```
-$ sudo apt install build-essential autoconf automake pkg-config devscripts debhelper \
+$ sudo apt install build-essential autoconf automake cmake pkg-config devscripts debhelper \
   libtool libattr1-dev xfslibs-dev lsb-release kmod librdmacm-dev libibverbs-dev \
   default-jdk zlib1g-dev libssl-dev libcurl4-openssl-dev libblkid-dev uuid-dev \
   libnl-3-200 libnl-3-dev libnl-genl-3-200 libnl-route-3-200 libnl-route-3-dev dh-dkms
@@ -113,8 +113,9 @@ by `dkms`.
 
 ### For development systems
 
-BeeGFS comes with a Makefile capable of building packages for the system on which it is executed.
-These include all services, the client module and utilities.
+BeeGFS uses CMake (>= 3.16) as its build system. The Makefile provides convenience targets for
+creating packages; these call the distribution's packaging tools (`rpmbuild` / `debuild`) which
+invoke CMake internally. All services, the client module and utilities are included.
 
 To build RPM packages, run
 ```
@@ -161,20 +162,76 @@ with the system package manager.
 
 
 ## Building without packaging
-To build the complete project without generating any packages,
-simply run
+
+To build the complete project without generating any packages, first configure the build from the
+repository root:
 ```
-$ make
+$ cmake -B ./build
 ```
 
-The sub-projects have individual make targets, for example `storage-all`,
-`meta-all`, etc.
+You can choose any build directory to your liking. But read the paragraph about clangd below.
 
-To speed things you can use the `-j` option of `make`.
-Additionally, the build system supports `distcc`:
+By default a release build with debug info is configured. For a debug build use:
 ```
-$ make DISTCC=distcc
+$ cmake -B ./build -DCMAKE_BUILD_TYPE=Debug
 ```
+or `Release` for a release build without debug info.
+
+Then build:
+```
+$ cmake --build ./build -j<n>
+```
+where `<n>` is the number of parallel jobs.
+
+Individual services can be built by specifying a target, for example:
+```
+$ cmake --build ./build -j<n> -t beegfs-meta
+$ cmake --build ./build -j<n> -t beegfs-storage
+```
+
+For more of relevant and BeeGFS-specific build configuration options, see the comments in the top
+level [CMakeLists.txt](CMakeLists.txt) file.
+
+Note: The client kernel module is not managed by CMake. See `client_module/` for its separate
+build instructions.
+
+
+## Setup clangd LSP
+
+If you use the clangd LSP in your editor, some configuration might be necessary:
+
+### Compilation database location
+
+Clangd uses the compilation database created by CMake at configure time
+(`<your-build-dir>/compile_commands.json`) to build files and provide feedback in the editor.
+By default it looks for it in the repositories root directory and under `./build`. If you use a
+different build path, e.g. `./cmake` or `/tmp/build-beegfs`, it can't find it. Instead it uses some
+default options to build the files which causes problems due to missing flags.
+
+There are two possible workarounds for that:
+
+* Symlink the `compile_commands.json` into the repo root
+* Or configure clangd to look somewhere else. This can be done by creating a `.clangd` file in the
+  repo root with the following content:
+```
+CompileFlags:
+  CompilationDatabase: <your-build-dir>
+```
+
+### Config code generator
+
+Code in the generated config files is referenced from non-generated code. If they don't exist
+yet, these references cause clangd to report errors. The config generation is not done during
+configuration but during the build process, which thus has to be run once (and again when changes
+are made to the config).
+
+You can do that manually by running a normal build or configure your editor/IDE to do that
+regularly. A convenience target `generate-config` is defined that only runs the config generation
+instead of doing a full build:
+```
+cmake --build ./build -t generate-config
+```
+
 
 # Setup Instructions
 Detailed guides on how to configure BeeGFS can be found at

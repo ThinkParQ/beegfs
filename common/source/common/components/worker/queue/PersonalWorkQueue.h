@@ -22,8 +22,10 @@ DECLARE_NAMEDEXCEPTION(PersonalWorkQueueException, "PersonalWorkQueueException")
  */
 class PersonalWorkQueue
 {
-   friend class MultiWorkQueue; /* to make sure that our methods are not called without the
-                                   MultiWorkQueue mutex being held. */
+   friend class MultiWorkQueue;   /* to make sure that our methods are not called without the
+                                     MultiWorkQueue mutex being held. */
+   friend class ShardedWorkQueue; /* same contract, but synchronized by the owning shard's mutex;
+                                     also sets/reads shardIdx (the worker's bound shard). */
 
    public:
       PersonalWorkQueue() {}
@@ -38,6 +40,12 @@ class PersonalWorkQueue
 
    private:
       WorkList workList;
+
+      // This PersonalWorkQueue belongs to exactly one Worker (its Worker::personalWorkQueue member).
+      // The work queue API only ever receives a PersonalWorkQueue* (never the Worker), so a worker's
+      // bound shard is recorded here rather than on Worker.
+      int shardIdx = -1;   // the ShardedWorkQueue's shard this worker is bound to; -1 = unbound.
+                           // Set once in ShardedWorkQueue::registerWorker(); MultiWorkQueue ignores it.
 
 
    private:

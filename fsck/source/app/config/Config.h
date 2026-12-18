@@ -3,7 +3,7 @@
 
 #include <common/app/config/AbstractConfig.h>
 #include <bitset>
-#include <../generated/FsckConfigFields.h>
+#include FSCK_CONFIG_HEADER_FILE
 #include "FsckConfigFields.common.h"
 
 #define RUNMODE_HELP_KEY_STRING     "--help" /* key for usage help */
@@ -68,6 +68,7 @@ class Config : public AbstractConfig, public FsckConfigFields
       virtual void applyConfigMap(bool enableException, bool addDashes) override;
       virtual void initImplicitVals() override;
       std::string createDefaultCfgFilename() const;
+      bool runModeNeedsCommunication() const;
 
    public:
       // getters & setters

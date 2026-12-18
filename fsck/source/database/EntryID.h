@@ -7,9 +7,8 @@
 #include <cstdio>
 #include <exception>
 #include <string>
+#include <tuple>
 
-#include <boost/tuple/tuple.hpp>
-#include <boost/tuple/tuple_comparison.hpp>
 
 namespace db {
 
@@ -18,7 +17,7 @@ struct EntryID {
    unsigned timestamp;
    unsigned nodeID;
 
-   // required for queries, since they use boost::tuple to avoid writing out huge comparison
+   // required for queries, since they use std::tuple to avoid writing out huge comparison
    // operators
    EntryID()
       : sequence(0), timestamp(0), nodeID(0)
@@ -35,8 +34,26 @@ struct EntryID {
 
    bool operator<(const EntryID& other) const
    {
-      return boost::make_tuple(sequence, timestamp, nodeID)
-         < boost::make_tuple(other.sequence, other.timestamp, other.nodeID);
+      return std::make_tuple(sequence, timestamp, nodeID)
+         < std::make_tuple(other.sequence, other.timestamp, other.nodeID);
+   }
+
+   bool operator>(const EntryID& other) const
+   {
+      return std::make_tuple(sequence, timestamp, nodeID)
+         > std::make_tuple(other.sequence, other.timestamp, other.nodeID);
+   }
+
+   bool operator<=(const EntryID& other) const
+   {
+       return std::make_tuple(sequence, timestamp, nodeID)
+        <= std::make_tuple(other.sequence, other.timestamp, other.nodeID);
+   }
+
+   bool operator>=(const EntryID& other) const
+   {
+       return std::make_tuple(sequence, timestamp, nodeID)
+           >= std::make_tuple(other.sequence, other.timestamp, other.nodeID);
    }
 
    bool operator==(const EntryID& other) const

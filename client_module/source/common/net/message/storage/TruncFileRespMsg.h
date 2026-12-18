@@ -1,7 +1,7 @@
 #ifndef TRUNCFILERESPMSG_H_
 #define TRUNCFILERESPMSG_H_
 
-#include <common/net/message/SimpleIntMsg.h>
+#include <common/net/message/PostOpIntMsg.h>
 
 
 struct TruncFileRespMsg;
@@ -14,18 +14,18 @@ static inline int TruncFileRespMsg_getValue(TruncFileRespMsg* this);
 
 struct TruncFileRespMsg
 {
-   SimpleIntMsg simpleIntMsg;
+   PostOpIntMsg postOpIntMsg;
 };
 
 
 void TruncFileRespMsg_init(TruncFileRespMsg* this)
 {
-   SimpleIntMsg_init( (SimpleIntMsg*)this, NETMSGTYPE_TruncFileResp);
+   PostOpIntMsg_init( (PostOpIntMsg*)this, NETMSGTYPE_TruncFileResp);
 }
 
 int TruncFileRespMsg_getValue(TruncFileRespMsg* this)
 {
-   return SimpleIntMsg_getValue( (SimpleIntMsg*)this);
+   return PostOpIntMsg_getValue( (PostOpIntMsg*)this);
 }
 
 

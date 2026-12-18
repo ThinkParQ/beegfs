@@ -113,7 +113,17 @@ void App_init(App* this, struct super_block *sb, MountConfig* mountConfig)
 
    atomic64_set(&this->inodeCacheHits, 0);
    atomic64_set(&this->inodeCacheMisses, 0);
+   atomic64_set(&this->nfs4AclCacheHits, 0);
+   atomic64_set(&this->nfs4AclCacheMisses, 0);
    atomic64_set(&this->numRemoteInvals, 0);
+   atomic64_set(&this->dentryCacheHits, 0);
+   atomic64_set(&this->dentryCacheMisses, 0);
+   atomic64_set(&this->numInvalsInode, 0);
+   atomic64_set(&this->numInvalsDentry, 0);
+   atomic64_set(&this->numSubscribedInodes, 0);
+   atomic64_set(&this->numSubscribedDentries, 0);
+   atomic64_set(&this->numSessionFlips, 0);
+   atomic64_set(&this->numHubDeaths, 0);
 
    this->fileInodeOps = NULL;
    this->symlinkInodeOps = NULL;
@@ -846,6 +856,8 @@ bool __App_initComponents(App* this)
 
    if (Config_getSysRemoteInvalEnabled(this->cfg))
    {
+      Logger_log(this->logger, Log_NOTICE, logContext,
+         "Remote cache invalidation enabled; negotiating v2 with each meta on handshake");
       InvalReader_construct(this);
       if (!this->invalReader)
       {
@@ -853,6 +865,11 @@ bool __App_initComponents(App* this)
          "Initialization of InvalReader component failed");
          App_setInvalWatchFallback(this); /* keep mount alive with fallback caching */
       }
+   }
+   else
+   {
+      Logger_log(this->logger, Log_NOTICE, logContext,
+         "Remote cache invalidation disabled by config - using time-based caching");
    }
 
    Logger_log(this->logger, Log_DEBUG, logContext, "Components initialized.");
@@ -895,7 +912,7 @@ void __App_stopComponents(App* this)
 
    if(this->invalReader)
    {
-      InvalReader_stopInvalReader(this->invalReader);
+      InvalReader_terminate(this->invalReader);
    }
 
    if(this->internodeSyncer)

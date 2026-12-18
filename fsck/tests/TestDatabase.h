@@ -3,8 +3,8 @@
 
 #include <common/net/message/NetMessage.h>
 #include <database/FsckDB.h>
+#include <toolkit/scoped_ptr.h>
 
-#include <boost/scoped_ptr.hpp>
 #include <gtest/gtest.h>
 
 class TestDatabase: public ::testing::Test
@@ -18,7 +18,7 @@ class TestDatabase: public ::testing::Test
 
    protected:
       std::string databasePath;
-      boost::scoped_ptr<FsckDB> db;
+      scoped_ptr<FsckDB> db;
 
       void testInsertAndReadSingleDentry();
       void testInsertAndReadDentries();

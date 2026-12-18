@@ -1,7 +1,7 @@
 #ifndef  REMOVEXATTRRESPMSG_H_
 #define  REMOVEXATTRRESPMSG_H_
 
-#include <common/net/message/SimpleIntMsg.h>
+#include <common/net/message/PostOpIntMsg.h>
 
 struct RemoveXAttrRespMsg;
 typedef struct RemoveXAttrRespMsg RemoveXAttrRespMsg;
@@ -10,18 +10,18 @@ static inline void RemoveXAttrRespMsg_init(RemoveXAttrRespMsg* this);
 
 struct RemoveXAttrRespMsg
 {
-   SimpleIntMsg simpleIntMsg;
+   PostOpIntMsg postOpIntMsg;
 };
 
 void RemoveXAttrRespMsg_init(RemoveXAttrRespMsg* this)
 {
-   SimpleIntMsg_init( (SimpleIntMsg*)this, NETMSGTYPE_RemoveXAttrResp);
+   PostOpIntMsg_init( (PostOpIntMsg*)this, NETMSGTYPE_RemoveXAttrResp);
 }
 
 // getters & setters
 static inline int RemoveXAttrRespMsg_getValue(RemoveXAttrRespMsg* this)
 {
-   return SimpleIntMsg_getValue( (SimpleIntMsg*)this);
+   return PostOpIntMsg_getValue( (PostOpIntMsg*)this);
 }
 
 #endif /*REMOVEXATTRRESPMSG_H_*/

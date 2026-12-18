@@ -47,7 +47,6 @@ class InodeDirStore
       InodeDirStore& operator=(const InodeDirStore&) = delete;
       InodeDirStore& operator=(InodeDirStore&&) = delete;
 
-      bool dirInodeInStoreUnlocked(const std::string& dirID);
       DirInode* referenceDirInode(const std::string& dirID, bool isBuddyMirrored, bool forceLoad);
       void releaseDir(const std::string& dirID);
       FhgfsOpsErr removeDirInode(const std::string& dirID, bool isBuddyMirrored);

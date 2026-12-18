@@ -3,6 +3,8 @@
 #include <common/toolkit/MessagingTk.h>
 #include <common/toolkit/SynchronizedCounter.h>
 #include <components/worker/GetChunkFileAttribsWork.h>
+#include <components/InvalWatch.h>
+#include <components/InvalWatchClient.h>
 #include <program/Program.h>
 #include "MsgHelperStat.h"
 
@@ -57,13 +59,46 @@ FhgfsOpsErr MsgHelperStat::stat(EntryInfo* entryInfo, bool loadFromDisk, unsigne
 
 
 /**
+ * Post-op attributes for the client after a mutation. Mint the CacheId and take the version first,
+ * then stat: the version is never newer than the data. The mint also arms the client's watch at
+ * that version: the mutation's invalidation used it up, and a client that already holds this
+ * CacheId applies the data without subscribing again.
+ *
+ * @return false if caching is off on this meta, the client has no watcher (no handshake), no
+ *    CacheId could be minted, or the stat failed
+ */
+bool MsgHelperStat::postOpStat(NetMessage::ResponseContext& ctx, const EntryInfo* entryInfo,
+   unsigned msgUserID, CacheObjectMetadata& outCacheMeta, StatData& outStatData)
+{
+   EntryInfo* info = const_cast<EntryInfo*>(entryInfo); // only read by both calls below
+
+   if (!Program::getApp()->getConfig()->getSysRemoteInvalEnabled() )
+      return false;
+
+   CacheId cacheId = mint_inode_cacheid_for_connected_watcher(ctx, info, &outCacheMeta.version,
+      true);
+   if (cacheId == CACHE_ID_NONE)
+      return false;
+
+   if (stat(info, true, msgUserID, outStatData) != FhgfsOpsErr_SUCCESS)
+      return false;
+
+   outCacheMeta.cacheId = cacheId;
+   return true;
+}
+
+
+/**
  * Refresh current file size and other dynamic attribs from storage servers.
  *
- * @makePersistent whether or not this method should also update persistent metadata.
+ * @param makePersistent whether or not this method should also update persistent metadata.
  * @param msgUserID only used for msg header info.
+ * @param notifyWatchers if true, issue a remote cache invalidation when the dynamic attribs
+ *    actually changed. Set false by callers that also change static attribs (e.g. fsck repairing
+ *    the hardlink count) and invalidate unconditionally themselves.
  */
 FhgfsOpsErr MsgHelperStat::refreshDynAttribs(EntryInfo* entryInfo, bool makePersistent,
-   unsigned msgUserID)
+   unsigned msgUserID, bool notifyWatchers)
 {
    MetaStore* metaStore = Program::getApp()->getMetaStore();
    FhgfsOpsErr retVal;
@@ -81,16 +116,27 @@ FhgfsOpsErr MsgHelperStat::refreshDynAttribs(EntryInfo* entryInfo, bool makePers
       return referenceRes;
    }
 
-   if(inode->getStripePattern()->getAssignedNumTargets() == 1)
-      retVal = refreshDynAttribsSequential(*inode, entryID, msgUserID);
-   else
-      retVal = refreshDynAttribsParallel(*inode, entryID, msgUserID);
+   bool dynAttribsChanged = false;
 
-   if( (retVal == FhgfsOpsErr_SUCCESS) && makePersistent)
+   if(inode->getStripePattern()->getAssignedNumTargets() == 1)
+      retVal = refreshDynAttribsSequential(*inode, entryID, msgUserID, &dynAttribsChanged);
+   else
+      retVal = refreshDynAttribsParallel(*inode, entryID, msgUserID, &dynAttribsChanged);
+
+   if (retVal == FhgfsOpsErr_SUCCESS)
    {
-      bool persistenceRes = inode->updateInodeOnDisk(entryInfo);
-      if(!persistenceRes)
-         retVal = FhgfsOpsErr_INTERNAL;
+      if (makePersistent)
+      {
+         bool persistenceRes = inode->updateInodeOnDisk(entryInfo);
+         if (!persistenceRes)
+            retVal = FhgfsOpsErr_INTERNAL;
+      }
+
+      // If the inode's dynamic attributes (size, mtime) actually changed, notify remote cache
+      // invalidation watchers. Below check (see FileInode::setDynAttribs) skips the invalidation
+      // when nothing has changed.
+      if (dynAttribsChanged && notifyWatchers)
+         invalidate_target_by_entryid(entryID);
    }
 
    metaStore->releaseFile(entryInfo->getParentEntryID(), inode);
@@ -102,9 +148,10 @@ FhgfsOpsErr MsgHelperStat::refreshDynAttribs(EntryInfo* entryInfo, bool makePers
  * Note: This method does support getting attrs from buddymirrors, but only from group's primary.
  *
  * @param msgUserID only used for msg header info.
+ * @param outDynAttribsChanged set to true if any target's dynamic attribs actually advanced.
  */
 FhgfsOpsErr MsgHelperStat::refreshDynAttribsSequential(FileInode& inode, const std::string& entryID,
-   unsigned msgUserID)
+   unsigned msgUserID, bool* outDynAttribsChanged)
 {
    const char* logContext = "Stat Helper (refresh chunk files S)";
 
@@ -191,7 +238,7 @@ FhgfsOpsErr MsgHelperStat::refreshDynAttribsSequential(FileInode& inode, const s
    }
 
 
-   inode.setDynAttribs(dynAttribsVec); // the actual update
+   *outDynAttribsChanged = inode.setDynAttribs(dynAttribsVec); // the actual update
 
    if(retVal != FhgfsOpsErr_SUCCESS)
    {
@@ -205,9 +252,11 @@ FhgfsOpsErr MsgHelperStat::refreshDynAttribsSequential(FileInode& inode, const s
 
 /**
  * Note: For buddymirrored files, only group's primary is used.
+ *
+ * @param outDynAttribsChanged set to true if any target's dynamic attribs actually advanced.
  */
 FhgfsOpsErr MsgHelperStat::refreshDynAttribsParallel(FileInode& inode, const std::string& entryID,
-   unsigned msgUserID)
+   unsigned msgUserID, bool* outDynAttribsChanged)
 {
    const char* logContext = "Stat Helper (refresh chunk files)";
 
@@ -252,7 +301,7 @@ FhgfsOpsErr MsgHelperStat::refreshDynAttribsParallel(FileInode& inode, const std
       }
    }
 
-   inode.setDynAttribs(dynAttribsVec); // the actual update
+   *outDynAttribsChanged = inode.setDynAttribs(dynAttribsVec); // the actual update
 
    return retVal;
 }

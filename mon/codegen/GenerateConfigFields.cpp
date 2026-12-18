@@ -32,10 +32,10 @@ int main()
    gen.field("nodelistRequestIntervalSecs","30", CFGTYPE_UINT);
    gen.field("curlCheckSSLCertificates",   "true", CFGTYPE_BOOL);
 
-   const char *dirpath = "../generated";  // relative to build directory
    const char *classname = "MonConfigFields";
 
-   generate_config_sources(&gen, dirpath, classname);
+   // The macros are defined by the CMake function add_config_generator
+   generate_config_sources(&gen, OUTPUT_HEADER_FILE, OUTPUT_DEF_FILE, classname);
 
    return 0;
 }

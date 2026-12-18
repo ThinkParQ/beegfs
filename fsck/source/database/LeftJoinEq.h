@@ -4,10 +4,8 @@
 #include <common/Common.h>
 
 #include <cstddef>
+#include <type_traits>
 #include <utility>
-
-#include <boost/type_traits/decay.hpp>
-#include <boost/utility/result_of.hpp>
 
 template<typename Left, typename Right, typename KeyExtract>
 class LeftJoinEq
@@ -20,12 +18,12 @@ class LeftJoinEq
          s_only_left,
       };
 
-      typedef typename boost::decay<
-            typename boost::result_of<KeyExtract(typename Left::ElementType&)>::type
-         >::type LeftKey;
-      typedef typename boost::decay<
-            typename boost::result_of<KeyExtract(typename Right::ElementType&)>::type
-         >::type RightKey;
+      typedef std::decay_t<
+            std::invoke_result_t<KeyExtract, typename Left::ElementType&>
+         > LeftKey;
+      typedef std::decay_t<
+            std::invoke_result_t<KeyExtract, typename Right::ElementType&>
+         > RightKey;
 
    public:
       typedef std::pair<typename Left::ElementType, typename Right::ElementType*> ElementType;

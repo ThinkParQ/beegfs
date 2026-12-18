@@ -21,7 +21,7 @@ static inline void ListDirFromOffsetMsg_initFromEntryInfo(ListDirFromOffsetMsg* 
    const EntryInfo* entryInfo, int64_t serverOffset, unsigned dirListLimit, bool filterDots);
 
 // virtual functions
-extern void ListDirFromOffsetMsg_serializePayload(NetMessage* this, SerializeCtx* ctx);
+void ListDirFromOffsetMsg_serializePayload(NetMessage* this, SerializeCtx* ctx);
 
 
 

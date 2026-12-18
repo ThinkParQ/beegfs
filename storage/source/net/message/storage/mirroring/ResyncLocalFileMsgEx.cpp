@@ -1,7 +1,7 @@
 #include <common/net/message/control/GenericResponseMsg.h>
 #include <common/net/message/storage/mirroring/ResyncLocalFileRespMsg.h>
-#include <common/toolkit/MessagingTk.h>
 #include <net/msghelpers/MsgHelperIO.h>
+#include <common/toolkit/MessagingTk.h>
 #include <common/storage/Path.h>
 #include <toolkit/StorageTkEx.h>
 
@@ -194,25 +194,8 @@ send_response:
 bool ResyncLocalFileMsgEx::doWrite(int fd, const char* buf, size_t count, off_t offset,
    int& outErrno)
 {
-   size_t sumWriteRes = 0;
-
-   do
-   {
-      ssize_t writeRes =
-         MsgHelperIO::pwrite(fd, buf + sumWriteRes, count - sumWriteRes, offset + sumWriteRes);
-
-      if (unlikely(writeRes == -1) )
-      {
-         sumWriteRes = (sumWriteRes > 0) ? sumWriteRes : writeRes;
-         outErrno = errno;
-         return false;
-      }
-
-      sumWriteRes += writeRes;
-
-   } while (sumWriteRes != count);
-
-   return true;
+   const ssize_t writeRes = MsgHelperIO::writeAllSync(fd, buf, count, offset, outErrno);
+   return writeRes >= 0 && static_cast<size_t>(writeRes) == count;
 }
 
 /**
@@ -247,7 +230,7 @@ bool ResyncLocalFileMsgEx::doWriteSparse(int fd, const char* buf, size_t count, 
       }
       else
       { // non-sparse area
-         ssize_t writeRes = MsgHelperIO::pwrite(fd, buf + sumWriteRes, cmpLen,
+         ssize_t writeRes = ::pwrite(fd, buf + sumWriteRes, cmpLen,
             offset + sumWriteRes);
 
          if (unlikely(writeRes == -1))

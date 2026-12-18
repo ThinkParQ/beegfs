@@ -113,7 +113,7 @@ bool ReadLocalFileMsgExBase<Msg, ReadState>::processIncoming(NetMessage::Respons
       std::string fileID = SessionTk::fileIDFromHandleID(fileHandleID);
       int openFlags = SessionTk::sysOpenFlagsFromFhgfsAccessFlags(getAccessFlags() );
 
-      auto newFile = boost::make_unique<SessionLocalFile>(fileHandleID, targetID, fileID, openFlags,
+      auto newFile = std::make_unique<SessionLocalFile>(fileHandleID, targetID, fileID, openFlags,
          false);
 
       if(isMirrorSession)
@@ -283,8 +283,29 @@ int64_t ReadLocalFileMsgExBase<Msg, ReadState>::incrementalReadStatefulAndSendV2
    {
       ssize_t readLength = getReadLength(readState, BEEGFS_MIN(maxReadAtOnceLen, readState.toBeRead));
 
-      readState.readRes = unlikely(isMsgHeaderFeatureFlagSet(READLOCALFILEMSG_FLAG_DISABLE_IO) ) ?
-         readLength : MsgHelperIO::pread(*fd, dataBuf, readLength, readOffset);
+      if (unlikely(isMsgHeaderFeatureFlagSet(READLOCALFILEMSG_FLAG_DISABLE_IO)))
+      {
+         readState.readRes = readLength;
+      }
+      else
+      {
+         // Serialize with adaptive writes on the same session fd and restore
+         // the sticky mode from openFlags. Without this, a prior write's
+         // withFdMode(true) can leave the fd O_DIRECT; the worker buffer is
+         // page-aligned, but client-supplied readLength/readOffset are not
+         // sector-aligned for small buffered reads, so pread returns EINVAL.
+         auto fdGuard = sessionLocalFile->withFdMode((sessionLocalFile->getOpenFlags() & O_DIRECT) != 0);
+         if (unlikely(fdGuard.failed()))
+         {
+            LogContext(logContext).log(Log_ERR,
+               "fcntl(F_SETFL) failed on read path; aborting read. "
+               "SysErr: " + System::getErrString(fdGuard.lastErrno()));
+            sessionLocalFile->setOffset(-1);
+            sendLengthInfo(ctx.getSocket(), -FhgfsOpsErrTk::fromSysErr(fdGuard.lastErrno()));
+            return -1;
+         }
+         readState.readRes = ::pread(*fd, dataBuf, readLength, readOffset);
+      }
 
       LOG_DEBUG(logContext, Log_SPAM,
          "toBeRead: " + StringTk::int64ToStr(readState.toBeRead) + "; "

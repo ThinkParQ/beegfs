@@ -32,9 +32,9 @@ static inline bool AckStoreMap_insert(AckStoreMap* this, char* newKey,
    AckStoreEntry* newValue);
 static inline bool AckStoreMap_erase(AckStoreMap* this, const char* eraseKey);
 
-extern struct AckStoreMapIter AckStoreMap_find(AckStoreMap* this, const char* searchKey);
+struct AckStoreMapIter AckStoreMap_find(AckStoreMap* this, const char* searchKey);
 
-extern int compareAckStoreMapElems(const void* key1, const void* key2);
+int compareAckStoreMapElems(const void* key1, const void* key2);
 
 
 struct AckStoreEntry

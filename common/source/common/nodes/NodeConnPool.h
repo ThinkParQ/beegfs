@@ -184,17 +184,6 @@ class NodeConnPool
          this->isChannelDirect = isChannelDirect;
       }
 
-      /**
-       * Note: This is not intended to be called under normal circumstances (it exists only for
-       * special tests e.g. in fhgfs_online_cfg)
-       */
-      void setMaxConns(unsigned maxConns)
-      {
-         const std::lock_guard<Mutex> lock(mutex);
-
-         this->maxConns = maxConns;
-      }
-
       void getStats(NodeConnPoolStats* outStats)
       {
          const std::lock_guard<Mutex> lock(mutex);

@@ -1,9 +1,10 @@
 #pragma once
 
-#include <boost/optional.hpp>
 #include <common/Common.h>
 #include <common/nodes/StoragePoolStore.h>
 #include <common/toolkit/serialization/Serialization.h>
+
+#include <optional>
 
 #define STRIPEPATTERN_MIN_CHUNKSIZE       (1024*64) /* minimum allowed stripe pattern chunk size */
 #define STRIPEPATTERN_DEFAULT_CHUNKSIZE   (1024*512)
@@ -26,7 +27,7 @@ struct StripePatternHeader
          storagePoolId = StoragePoolStore::DEFAULT_POOL_ID;
    }
 
-   StripePatternHeader(StripePatternType type, uint32_t chunkSize, boost::optional<StoragePoolId> storagePoolId) :
+   StripePatternHeader(StripePatternType type, uint32_t chunkSize, std::optional<StoragePoolId> storagePoolId) :
         length(0), type(type), chunkSize(chunkSize),
         storagePoolId(storagePoolId.value_or(StoragePoolStore::DEFAULT_POOL_ID)),
         hasPoolId(!!storagePoolId)
@@ -121,7 +122,7 @@ class StripePattern
        * @param chunkSize 0 for app-level default
        */
       StripePattern(StripePatternType type, unsigned chunkSize,
-            boost::optional<StoragePoolId> storagePoolId)
+            std::optional<StoragePoolId> storagePoolId)
          : header(type, chunkSize ? chunkSize : STRIPEPATTERN_DEFAULT_CHUNKSIZE, storagePoolId) { }
 
       // (de)serialization
@@ -180,11 +181,6 @@ class StripePattern
       int64_t getNextChunkStart(int64_t pos) const
       {
          return getChunkStart(pos) + this->header.chunkSize;
-      }
-
-      int64_t getChunkEnd(int64_t pos) const
-      {
-         return getNextChunkStart(pos) - 1;
       }
 
       size_t getNumStripeTargetIDs() const

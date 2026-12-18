@@ -1,7 +1,7 @@
 #include <common/toolkit/StringTk.h>
 #include "Config.h"
 
-#include <../generated/MonConfigFields.inc>  // bake in data definitions
+#include MON_CONFIG_DEF_FILE // bake in data definitions
 
 #include <sys/stat.h>
 

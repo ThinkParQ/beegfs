@@ -1,43 +1,18 @@
 #pragma once
 
-
-
-#include <common/Common.h>
+#include <common/storage/StorageErrors.h>
 #include <common/storage/quota/QuotaData.h>
-#include <session/ZfsSession.h>
 #include <storage/QuotaBlockDevice.h>
 
-
-class QuotaTk
-{
+class QuotaTk {
    public:
-      /**
-       * functions for extX and XFS support
-       */
-      static bool appendQuotaForID(unsigned id, QuotaDataType type,
-         QuotaBlockDeviceMap* blockDevices, QuotaDataList* outQuotaDataList, ZfsSession* session);
-      static bool requestQuotaForRange(QuotaBlockDeviceMap* blockDevices, unsigned rangeStart,
-         unsigned rangeEnd, QuotaDataType type, QuotaDataList* outQuotaDataList,
-         ZfsSession* session);
-      static bool requestQuotaForList(QuotaBlockDeviceMap* blockDevices, UIntList* idList,
-         QuotaDataType type, QuotaDataList* outQuotaDataList, ZfsSession* session);
-
-      static bool checkQuota(QuotaBlockDeviceMap* blockDevices, QuotaData* outData,
-         ZfsSession* session);
-
-
-      /**
-       * functions for ZFS support
-       */
-      static void* initLibZfs(void* dlHandle);
-      static bool uninitLibZfs(void* dlHandle, void* libZfsHandle);
-      static bool checkRequiredLibZfsFunctions(QuotaBlockDevice* blockDevice, uint16_t targetNumID);
-
-      static bool requestQuotaFromZFS(QuotaBlockDevice* blockDevice, uint16_t targetNumID,
-         QuotaData* outData, ZfsSession* session);
+      static FhgfsOpsErr queryEntriesInRange(const QuotaBlockDevice& device, uint16_t targetID,
+         uint32_t rangeStart, uint32_t rangeEnd, uint32_t maxResults, QuotaDataType type,
+         QuotaDataMap& outQuotaData);
+      static FhgfsOpsErr queryEntriesInList(const QuotaBlockDevice& device, uint16_t targetID,
+         QuotaDataType type, const UIntList& quotaIDs, QuotaDataMap& outQuotaData);
 
    private:
       QuotaTk();
-
 };
 

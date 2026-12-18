@@ -15,7 +15,7 @@
 
 
 StreamListenerV2::StreamListenerV2(const std::string& listenerID, AbstractApp* app,
-   StreamListenerWorkQueue* workQueue)
+   AbstractWorkQueue* workQueue)
     : PThread(listenerID),
       app(app),
       log("StreamLisV2"),

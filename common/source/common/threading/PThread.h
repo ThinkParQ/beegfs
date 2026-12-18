@@ -86,14 +86,6 @@ class PThread
          throw PThreadException(System::getErrString(joinRes) );
       }
 
-      void terminate()
-      {
-         if (!threadID)
-            throw PThreadException("Cannot terminate invalid thread.");
-
-         pthread_kill(threadID, SIGTERM);
-      }
-
       void kill()
       {
          if (!threadID)
@@ -125,27 +117,10 @@ class PThread
          runStatic(this);
       }
 
-      /**
-       * Note: This is designed primarily for deeper_lib. It allows the lib to pretend they are
-       * beegfs threads and use the routines of beegfs_common. So we init the app and the signal
-       * handlers here.
-       */
-      static void initFakeThread(AbstractApp* app)
-      {
-         // store thread-local vars
-         setCurrentThreadApp(app);
-         registerSignalHandler();
-      }
-
       static void sleepMS(int timeoutMS)
       {
          if(timeoutMS > 0)
             poll(NULL, 0, timeoutMS);
-      }
-
-      static void yield()
-      {
-         sched_yield();
       }
 
       void selfTerminate()

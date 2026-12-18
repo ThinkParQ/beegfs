@@ -23,34 +23,34 @@ struct NodeStoreEx;
 typedef struct NodeStoreEx NodeStoreEx;
 
 
-extern void NodeStoreEx_init(NodeStoreEx* this, App* app, NodeType storeType);
-extern NodeStoreEx* NodeStoreEx_construct(App* app, NodeType storeType);
-extern void NodeStoreEx_uninit(NodeStoreEx* this);
-extern void NodeStoreEx_destruct(NodeStoreEx* this);
+void NodeStoreEx_init(NodeStoreEx* this, App* app, NodeType storeType);
+NodeStoreEx* NodeStoreEx_construct(App* app, NodeType storeType);
+void NodeStoreEx_uninit(NodeStoreEx* this);
+void NodeStoreEx_destruct(NodeStoreEx* this);
 
-extern bool NodeStoreEx_addOrUpdateNode(NodeStoreEx* this, Node** node);
-extern Node* NodeStoreEx_referenceNode(NodeStoreEx* this, NumNodeID id);
-extern Node* NodeStoreEx_referenceRootNode(NodeStoreEx* this, NodeOrGroup* rootID);
-extern Node* NodeStoreEx_referenceNodeByTargetID(NodeStoreEx* this, uint16_t targetID,
+bool NodeStoreEx_addOrUpdateNode(NodeStoreEx* this, Node** node);
+Node* NodeStoreEx_referenceNode(NodeStoreEx* this, NumNodeID id);
+Node* NodeStoreEx_referenceRootNode(NodeStoreEx* this, NodeOrGroup* rootID);
+Node* NodeStoreEx_referenceNodeByTargetID(NodeStoreEx* this, uint16_t targetID,
    TargetMapper* targetMapper, FhgfsOpsErr* outErr);
-extern bool NodeStoreEx_deleteNode(NodeStoreEx* this, NumNodeID nodeID);
-extern unsigned NodeStoreEx_getSize(NodeStoreEx* this);
+bool NodeStoreEx_deleteNode(NodeStoreEx* this, NumNodeID nodeID);
+unsigned NodeStoreEx_getSize(NodeStoreEx* this);
 
-extern Node* NodeStoreEx_referenceFirstNode(NodeStoreEx* this);
-extern Node* NodeStoreEx_referenceNextNode(NodeStoreEx* this, NumNodeID nodeID);
-extern Node* NodeStoreEx_referenceNextNodeAndReleaseOld(NodeStoreEx* this, Node* oldNode);
+Node* NodeStoreEx_referenceFirstNode(NodeStoreEx* this);
+Node* NodeStoreEx_referenceNextNode(NodeStoreEx* this, NumNodeID nodeID);
+Node* NodeStoreEx_referenceNextNodeAndReleaseOld(NodeStoreEx* this, Node* oldNode);
 
-extern NodeOrGroup NodeStoreEx_getRootOwner(NodeStoreEx* this);
-extern bool NodeStoreEx_setRootOwner(NodeStoreEx* this, NodeOrGroup owner,
+NodeOrGroup NodeStoreEx_getRootOwner(NodeStoreEx* this);
+bool NodeStoreEx_setRootOwner(NodeStoreEx* this, NodeOrGroup owner,
    bool ignoreExistingRoot);
 
-extern bool NodeStoreEx_waitForFirstNode(NodeStoreEx* this, int waitTimeoutMS);
+bool NodeStoreEx_waitForFirstNode(NodeStoreEx* this, int waitTimeoutMS);
 
-extern void NodeStoreEx_syncNodes(NodeStoreEx* this, NodeList* masterList, NumNodeIDList* outAddedIDs,
+void NodeStoreEx_syncNodes(NodeStoreEx* this, NodeList* masterList, NumNodeIDList* outAddedIDs,
    NumNodeIDList* outRemovedIDs, Node* localNode);
 
 
-extern void __NodeStoreEx_handleNodeVersion(NodeStoreEx* this, Node* node);
+void __NodeStoreEx_handleNodeVersion(NodeStoreEx* this, Node* node);
 
 
 // getters & setters

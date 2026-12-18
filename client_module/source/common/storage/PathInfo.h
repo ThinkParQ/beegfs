@@ -35,8 +35,8 @@ static inline void PathInfo_setOrigUID(PathInfo* this, unsigned origParentUID);
 static inline void PathInfo_setOrigParentEntryID(PathInfo* this, const char* origParentEntryID);
 static inline void PathInfo_setFlags(PathInfo *this, unsigned flags);
 
-extern void PathInfo_serialize(SerializeCtx* ctx, const PathInfo* this);
-extern bool PathInfo_deserialize(DeserializeCtx* ctx, PathInfo* outThis);
+void PathInfo_serialize(SerializeCtx* ctx, const PathInfo* this);
+bool PathInfo_deserialize(DeserializeCtx* ctx, PathInfo* outThis);
 
 
 /**

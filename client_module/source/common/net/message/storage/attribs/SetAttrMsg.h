@@ -11,6 +11,9 @@
 #define SETATTRMSG_FLAG_BUDDYMIRROR_SECOND   2 /* secondary of group, otherwise primary */
 #define SETATTRMSG_FLAG_HAS_EVENT            4 /* contains file event logging information */
 
+// ask for the entry's post-op stat data in the response (older metas ignore it)
+#define SETATTRMSG_COMPAT_FLAG_POSTOPSTAT    1
+
 
 struct SetAttrMsg;
 typedef struct SetAttrMsg SetAttrMsg;
@@ -20,7 +23,7 @@ static inline void SetAttrMsg_initFromEntryInfo(SetAttrMsg* this, const EntryInf
    int validAttribs, SettableFileAttribs* attribs, const struct FileEvent* fileEvent);
 
 // virtual functions
-extern void SetAttrMsg_serializePayload(NetMessage* this, SerializeCtx* ctx);
+void SetAttrMsg_serializePayload(NetMessage* this, SerializeCtx* ctx);
 
 
 struct SetAttrMsg

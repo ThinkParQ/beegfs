@@ -681,7 +681,6 @@ bool __IBVSocket_createCommContext(IBVSocket* _this, struct rdma_cm_id* cm_id,
    init_waitqueue_head(&commContext->recvCompWaitQ);
    init_waitqueue_head(&commContext->sendCompWaitQ);
 
-   atomic_set(&commContext->recvCompEventCount, 0);
    atomic_set(&commContext->sendCompEventCount, 0);
 
    // protection domain...
@@ -1918,11 +1917,17 @@ void __IBVSocket_sendCompletionHandler(struct ib_cq *cq, void *cq_context)
    IBVCommContext* commContext = _this->commContext;
    int reqNotifySendRes;
 
-   atomic_inc(&commContext->sendCompEventCount);
-
+   /* note: the CQ must be armed before the counter is incremented. Otherwise, waiters
+      that only check sendCompEventCount (like __IBVSocket_waitForSendCompletionEvent) and
+      never poll the CQ itself may already have read the new counter value when a
+      completion is enqueued between the increment and the arm. That completion raises no
+      notification, so the counter never changes again and the waiter sleeps until it hits
+      the completion timeout.*/
    reqNotifySendRes = ib_req_notify_cq(commContext->sendCQ, IB_CQ_NEXT_COMP);
    if(unlikely(reqNotifySendRes) )
       ibv_print_info("Couldn't request CQ notification\n");
+
+   atomic_inc(&commContext->sendCompEventCount);
 
    wake_up(&commContext->sendCompWaitQ);
 }
@@ -1946,8 +1951,8 @@ void __IBVSocket_recvCompletionHandler(struct ib_cq *cq, void *cq_context)
    IBVCommContext* commContext = _this->commContext;
    int reqNotifyRecvRes;
 
-   atomic_inc(&commContext->recvCompEventCount);
-
+   /* note: recvCompWaitQ waiters poll the recv CQ in their wait condition, so the arm has to
+      happen before the wake_up() below. */
    reqNotifyRecvRes = ib_req_notify_cq(commContext->recvCQ, IB_CQ_NEXT_COMP);
    if(unlikely(reqNotifyRecvRes) )
       ibv_print_info("Couldn't request CQ notification\n");

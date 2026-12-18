@@ -6,12 +6,7 @@
 #include <database/LeftJoinEq.h>
 #include <database/Select.h>
 #include <database/Set.h>
-
-#include <boost/make_shared.hpp>
-#include <boost/scoped_ptr.hpp>
-#include <boost/shared_ptr.hpp>
-#include <boost/ref.hpp>
-#include <boost/weak_ptr.hpp>
+#include <toolkit/scoped_ptr.h>
 
 template<typename Data, bool AllowDuplicateKeys = false>
 class Table {
@@ -22,7 +17,7 @@ class Table {
 
          KeyType value;
 
-         Key() {}
+         Key() : value() {}
 
          Key(const KeyType& key) : value(key) {}
 
@@ -77,8 +72,8 @@ class Table {
       Set<Data> insertsPending;
       Set<Key> deletesPending;
 
-      boost::scoped_ptr<Buffer<Data> > insertBuffer;
-      boost::scoped_ptr<Buffer<Key> > deleteBuffer;
+      scoped_ptr<Buffer<Data> > insertBuffer;
+      scoped_ptr<Buffer<Key> > deleteBuffer;
 
       enum {
          ms_none,
@@ -94,7 +89,7 @@ class Table {
       bool dropped;
       bool insertsIntoBase;
 
-      std::vector<boost::weak_ptr<Buffer<Data> > > bulkInserters;
+      std::vector<std::weak_ptr<Buffer<Data> > > bulkInserters;
 
       void assertNoBulkInsert()
       {
@@ -180,7 +175,7 @@ class Table {
          insertsPending.drop();
       }
 
-      boost::shared_ptr<Buffer<Data> > bulkInsert()
+      std::shared_ptr<Buffer<Data> > bulkInsert()
       {
          if(inserts.size() || deletes.size() || insertsPending.size() || deletesPending.size() )
             throw std::runtime_error("unordered operation");
@@ -197,8 +192,8 @@ class Table {
          }
 
          modificationState = ms_bulk_insert;
-         boost::shared_ptr<Buffer<Data> > buffer = boost::make_shared<Buffer<Data> >(
-            boost::ref(base), fragmentSize);
+         std::shared_ptr<Buffer<Data> > buffer = std::make_shared<Buffer<Data> >(
+            std::ref(base), fragmentSize);
 
          bulkInserters.push_back(buffer);
          return buffer;
@@ -206,8 +201,6 @@ class Table {
 
       void insert(const Data& data)
       {
-         using namespace std::rel_ops;
-
          switch(modificationState)
          {
          case ms_bulk_insert:
@@ -257,8 +250,6 @@ class Table {
 
       void remove(const typename Data::KeyType& key)
       {
-         using namespace std::rel_ops;
-
          if(modificationState == ms_bulk_insert)
             assertNoBulkInsert();
 

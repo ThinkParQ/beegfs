@@ -16,7 +16,7 @@
 class StatsCollector : public PThread
 {
    public:
-      StatsCollector(MultiWorkQueue* workQ, unsigned collectIntervalMS, unsigned historyLength);
+      StatsCollector(AbstractWorkQueue* workQ, unsigned collectIntervalMS, unsigned historyLength);
       virtual ~StatsCollector();
 
 
@@ -30,7 +30,7 @@ class StatsCollector : public PThread
 
       HighResStatsList statsList;
 
-      MultiWorkQueue* workQ; // might be NULL in derived classes with own collectStats()
+      AbstractWorkQueue* workQ; // might be NULL in derived classes with own collectStats()
       unsigned collectIntervalMS;
       unsigned historyLength;
 

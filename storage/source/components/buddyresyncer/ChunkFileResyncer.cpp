@@ -102,7 +102,7 @@ FhgfsOpsErr ChunkFileResyncer::doResync(std::string& chunkPathStr, uint16_t loca
          resyncMsgFlags |= RESYNCLOCALFILEMSG_FLAG_CHUNKBALANCE_BUDDYMIRROR;
       }
       
-      boost::scoped_array<char> data(new char[SYNC_BLOCK_SIZE]);
+      auto data = std::make_unique<char[]>(SYNC_BLOCK_SIZE);
 
       const auto& target = app->getStorageTargets()->getTargets().at(localTargetID);
 

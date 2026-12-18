@@ -16,8 +16,8 @@ typedef struct RefreshTargetStatesMsgEx RefreshTargetStatesMsgEx;
 static inline void RefreshTargetStatesMsgEx_init(RefreshTargetStatesMsgEx* this);
 
 // virtual functions
-extern bool RefreshTargetStatesMsgEx_deserializePayload(NetMessage* this, DeserializeCtx* ctx);
-extern bool __RefreshTargetStatesMsgEx_processIncoming(NetMessage* this, struct App* app,
+bool RefreshTargetStatesMsgEx_deserializePayload(NetMessage* this, DeserializeCtx* ctx);
+bool __RefreshTargetStatesMsgEx_processIncoming(NetMessage* this, struct App* app,
    struct sockaddr_in6* fromAddr, struct Socket* sock, char* respBuf, size_t bufLen);
 
 // getters & setters

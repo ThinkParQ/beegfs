@@ -1,8 +1,6 @@
 #ifndef GROUP_H_
 #define GROUP_H_
 
-#include <boost/utility/result_of.hpp>
-
 #include <utility>
 
 /*

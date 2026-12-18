@@ -270,7 +270,7 @@ static int __FhgfsOps_fillSuperCommon(struct super_block* sb, MountConfig* mount
 
    struct inode* rootInode;
    struct dentry* rootDentry;
-   struct kstat kstat;
+   fhgfs_stat rootStat;
    EntryInfo entryInfo;
 
    FhgfsIsizeHints iSizeHints;
@@ -386,21 +386,22 @@ static int __FhgfsOps_fillSuperCommon(struct super_block* sb, MountConfig* mount
 
    // init root inode
 
-   memset(&kstat, 0, sizeof(struct kstat) );
-
-   kstat.ino = BEEGFS_INODE_ROOT_INO;
-   kstat.mode = S_IFDIR | 0777; // allow access for everyone
-   kstat.atime = kstat.mtime = kstat.ctime = current_fs_time(sb);
-   kstat.uid = current_fsuid();
-   kstat.gid = current_fsgid();
-   kstat.blksize = Config_getTuneInodeBlockSize(cfg);
-   kstat.nlink = 1;
+   {
+      inode_timespec now = current_fs_time(sb);
+      rootStat = (fhgfs_stat){
+         .mode  = S_IFDIR | 0777, // allow access for everyone
+         .nlink = 1,
+         .uid   = from_kuid(&init_user_ns, current_fsuid()),
+         .gid   = from_kgid(&init_user_ns, current_fsgid()),
+         .atime = now, .mtime = now, .ctime = now,
+      };
+   }
 
    // root entryInfo is always updated when someone asks for it (so we just set dummy values here)
    EntryInfo_init(&entryInfo, NodeOrGroup_fromGroup(0), StringTk_strDup(""), StringTk_strDup(""),
       StringTk_strDup(""), DirEntryType_DIRECTORY, 0);
 
-   rootInode = __FhgfsOps_newInode(sb, &kstat, 0, &entryInfo, &iSizeHints, 0);
+   rootInode = __FhgfsOps_newInodeSB(sb, &rootStat, 0, &entryInfo, &iSizeHints);
    if(!rootInode || IS_ERR(rootInode))
    {
       __FhgfsOps_destructFsInfo(sb);
@@ -600,11 +601,11 @@ void FhgfsOps_killSB(struct super_block* sb)
 
 
 #ifdef KERNEL_HAS_SHOW_OPTIONS_DENTRY
-extern int FhgfsOps_showOptions(struct seq_file* sf, struct dentry* dentry)
+int FhgfsOps_showOptions(struct seq_file* sf, struct dentry* dentry)
 {
    struct super_block* super = dentry->d_sb;
 #else
-extern int FhgfsOps_showOptions(struct seq_file* sf, struct vfsmount* vfs)
+int FhgfsOps_showOptions(struct seq_file* sf, struct vfsmount* vfs)
 {
    struct super_block* super = vfs->mnt_sb;
 #endif

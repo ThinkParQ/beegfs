@@ -314,7 +314,7 @@ FhgfsOpsErr ResyncRawInodesMsgEx::resyncInodeXAttrs(ResponseContext& ctx, Incomp
       else if (readRes != FhgfsOpsErr_AGAIN)
          return readRes;
 
-      auto setRes = inode.setXattr((XAttrTk::UserXAttrPrefix + name).c_str(), &value[0],
+      auto setRes = inode.setXattr((XAttrTk::UserXAttrPrefix + name).c_str(), value.data(),
             value.size());
       if (setRes != FhgfsOpsErr_SUCCESS)
          return setRes;

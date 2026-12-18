@@ -6,12 +6,7 @@
 
 #include "Byteswap.h"
 
-#include <boost/scoped_array.hpp>
-#include <boost/scoped_ptr.hpp>
-#include <boost/static_assert.hpp>
-#include <boost/type_traits/decay.hpp>
-#include <boost/type_traits/is_same.hpp>
-#include <boost/utility/enable_if.hpp>
+#include <cassert>
 
 #define SERIALIZATION_NICLISTELEM_NAME_SIZE  (16)
 #define SERIALIZATION_CHUNKINFOLISTELEM_ID_SIZE (96)
@@ -28,29 +23,29 @@ struct HighResolutionStats;
 struct NicAddress;
 
 template<typename T>
-struct ListSerializationHasLength : boost::true_type {};
+struct ListSerializationHasLength : std::true_type {};
 
 template<>
-struct ListSerializationHasLength<char> : boost::false_type {};
+struct ListSerializationHasLength<char> : std::false_type {};
 
 template<typename KeyT, typename ValueT>
-struct MapSerializationHasLength : boost::false_type {};
+struct MapSerializationHasLength : std::false_type {};
 
 template<typename T>
 struct IsSerdesPrimitive {
-   typedef typename boost::decay<T>::type value_type;
+   typedef std::decay_t<T> value_type;
    enum {
       value =
-         boost::is_same<value_type, bool>::value
-         || boost::is_same<value_type, char>::value
-         || boost::is_same<value_type, uint8_t>::value
-         || boost::is_same<value_type, int16_t>::value
-         || boost::is_same<value_type, uint16_t>::value
-         || boost::is_same<value_type, int32_t>::value
-         || boost::is_same<value_type, uint32_t>::value
-         || boost::is_same<value_type, int64_t>::value
-         || boost::is_same<value_type, uint64_t>::value
-         || boost::is_same<value_type, uint128_t>::value
+         std::is_same_v<value_type, bool>
+         || std::is_same_v<value_type, char>
+         || std::is_same_v<value_type, uint8_t>
+         || std::is_same_v<value_type, int16_t>
+         || std::is_same_v<value_type, uint16_t>
+         || std::is_same_v<value_type, int32_t>
+         || std::is_same_v<value_type, uint32_t>
+         || std::is_same_v<value_type, int64_t>
+         || std::is_same_v<value_type, uint64_t>
+         || std::is_same_v<value_type, uint128_t>
    };
 };
 
@@ -86,7 +81,7 @@ class Serializer
       unsigned bufferOffset;
 
       template<typename Value, void (*Fn)(const Value*, Serializer&)>
-      struct has_serializer : boost::true_type {};
+      struct has_serializer : std::true_type {};
 
       Serializer(char* buffer, unsigned bufferSize, unsigned bufferOffset)
          : buffer(buffer), bufferSize(bufferSize), bufferOffset(bufferOffset)
@@ -148,9 +143,9 @@ class Serializer
       }
 
       template<typename Value>
-      typename boost::enable_if_c<
+      std::enable_if_t<
             IsSerdesPrimitive<Value>::value,
-            Serializer&>::type
+            Serializer&>
          operator%(Value value)
       {
          putIntegral(value);
@@ -158,10 +153,10 @@ class Serializer
       }
 
       template<typename Value>
-      typename boost::enable_if_c<
+      std::enable_if_t<
             !IsSerdesPrimitive<Value>::value
                && has_serializer<Value, &Value::serialize>::value,
-            Serializer&>::type
+            Serializer&>
          operator%(const Value& value)
       {
          Value::serialize(&value, *this);
@@ -300,7 +295,7 @@ class Deserializer
       unsigned bufferOffset;
 
       template<typename Value, void (*Fn)(Value*, Deserializer&)>
-      struct has_deserializer : boost::true_type {};
+      struct has_deserializer : std::true_type {};
 
       Deserializer(char* buffer, unsigned bufferSize, unsigned bufferOffset)
          : buffer(buffer), bufferSize(bufferSize), bufferOffset(bufferOffset)
@@ -363,9 +358,9 @@ class Deserializer
       }
 
       template<typename Value>
-      typename boost::enable_if_c<
+      std::enable_if_t<
             IsSerdesPrimitive<Value>::value,
-            Deserializer&>::type
+            Deserializer&>
          operator%(Value& value)
       {
          getIntegral(value);
@@ -373,10 +368,10 @@ class Deserializer
       }
 
       template<typename Value>
-      typename boost::enable_if_c<
+      std::enable_if_t<
             !IsSerdesPrimitive<Value>::value
                && has_deserializer<Value, &Value::serialize>::value,
-            Deserializer&>::type
+            Deserializer&>
          operator%(Value& value)
       {
          Value::serialize(&value, *this);
@@ -474,7 +469,7 @@ class Deserializer
       template<typename Out, typename In>
       static Out bitcast(In in)
       {
-         BOOST_STATIC_ASSERT(sizeof(In) == sizeof(Out) );
+         static_assert(sizeof(In) == sizeof(Out) );
          Out out;
          memcpy(&out, &in, sizeof(in) );
          return out;
@@ -773,7 +768,7 @@ struct BackedPtrSer
    }
 };
 
-template<typename Object, typename Back = typename boost::remove_cv<Object>::type>
+template<typename Object, typename Back = std::remove_cv_t<Object>>
 struct BackedPtrDes
 {
    Object** ptr;
@@ -979,14 +974,14 @@ Deserializer& operator%(Deserializer& des, std::set<std::string>& set);
 
 
 template<typename Object>
-inline ssize_t serializeIntoNewBuffer(const Object& object, boost::scoped_array<char>& result)
+inline ssize_t serializeIntoNewBuffer(const Object& object, std::unique_ptr<char[]>& result)
 {
    Serializer ser;
    ser % object;
 
    ssize_t bufferLength = ser.size();
 
-   boost::scoped_array<char> buffer(new (std::nothrow) char[bufferLength]);
+   std::unique_ptr<char[]> buffer(new (std::nothrow) char[bufferLength]);
    if (!buffer)
       return -1;
 

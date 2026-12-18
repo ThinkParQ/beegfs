@@ -27,6 +27,9 @@
 #define LOOKUPINTENTMSG_FLAG_BUDDYMIRROR_SECOND 4
 #define LOOKUPINTENTMSG_FLAG_HAS_EVENT          8 /* contains file event logging information */
 
+// ask for the parent directory's post-op stat data after a create (older metas ignore it)
+#define LOOKUPINTENTMSG_COMPATFLAG_PARENTPOSTOPSTAT 1
+
 
 struct LookupIntentMsg;
 typedef struct LookupIntentMsg LookupIntentMsg;
@@ -39,7 +42,7 @@ static inline void LookupIntentMsg_initFromEntryInfo(LookupIntentMsg* this,
    const EntryInfo* parentInfo, const char* entryName, const EntryInfo* entryInfo, uint32_t metaVersion);
 
 // virtual functions
-extern void LookupIntentMsg_serializePayload(NetMessage* this, SerializeCtx* ctx);
+void LookupIntentMsg_serializePayload(NetMessage* this, SerializeCtx* ctx);
 
 // inliners
 static inline void LookupIntentMsg_addIntentCreate(LookupIntentMsg* this,

@@ -1,6 +1,7 @@
 #pragma once
 
-#include <common/threading/SafeRWLock.h>
+#include <common/threading/RWLockGuard.h>
+#include <common/threading/UniqueRWLock.h>
 #include <common/toolkit/Time.h>
 #include <common/toolkit/OfflineWaitTimeoutTk.h>
 #include <app/config/Config.h>
@@ -33,12 +34,10 @@ class NodeOfflineWait
        */
       void startTimer()
       {
-         SafeRWLock safeLock(&rwlock, SafeRWLock_WRITE); // L O C K
+         RWLockGuard safeLock(rwlock, SafeRWLock_WRITE); // L O C K
 
          active = true;
          timer.setToNow();
-
-         safeLock.unlock(); // U N L O C K
       }
 
       /**
@@ -48,14 +47,13 @@ class NodeOfflineWait
       {
          bool res = true;
          {
-            SafeRWLock lock(&rwlock, SafeRWLock_READ); // L O C K
+            RWLockGuard lock(rwlock, SafeRWLock_READ); // L O C K
             res = active;
-            lock.unlock(); // U N L O C K
          }
 
          if (res) // If active flag is set, timer was still running the last time we checked.
          {        // Check it again and clear active flag if it has run out in the mean time.
-            SafeRWLock lock(&rwlock, SafeRWLock_WRITE); // L O C K
+            UniqueRWLock lock(rwlock, SafeRWLock_WRITE); // L O C K
 
             // else: Active flag is set - check if timer has run out yet.
             unsigned elapsedMS = timer.elapsedMS();

@@ -218,5 +218,5 @@ class FsckFileInode
 };
 
 template<>
-struct ListSerializationHasLength<FsckFileInode> : boost::false_type {};
+struct ListSerializationHasLength<FsckFileInode> : std::false_type {};
 

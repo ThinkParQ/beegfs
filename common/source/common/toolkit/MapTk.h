@@ -11,9 +11,6 @@ class MapTk
    public:
       static void addLineToStringMap(std::string line, StringMap* outMap);
       static void loadStringMapFromFile(const char* filename, StringMap* outMap);
-      static void saveStringMapToFile(const char* filename, StringMap* map);
-      static void copyUInt64VectorMap(std::map<uint64_t, UInt64Vector*> &inMap,
-         std::map<uint64_t, UInt64Vector*> &outMap);
 
    private:
       MapTk() {}

@@ -23,8 +23,6 @@ class TargetStateStore
       void syncStatesFromLists(const UInt16List& targetIDs, const UInt8List& reachabilityStates,
          const UInt8List& consistencyStates);
 
-      void getStatesAndGroups(const MirrorBuddyGroupMapper* buddyGroups,
-         TargetStateMap& states, MirrorBuddyGroupMap& outGroups) const;
       void getStatesAsLists(UInt16List& outTargetIDs, UInt8List& outReachabilityStates,
          UInt8List& outConsistencyStates) const;
 
@@ -43,12 +41,6 @@ class TargetStateStore
 
    public:
       // getters & setters
-      bool getStateInfo(uint16_t targetID, TargetStateInfo& outStateInfo) const
-      {
-         RWLockGuard safeLock(rwlock, SafeRWLock_READ);
-         return getStateInfoUnlocked(targetID, outStateInfo);
-      }
-
       bool getState(uint16_t targetID, CombinedTargetState& outState) const
       {
          RWLockGuard safeLock(rwlock, SafeRWLock_READ);
@@ -69,14 +61,6 @@ class TargetStateStore
                ("New state", stateToStr(state)), ("Called from", Backtrace<3>()));
          RWLockGuard safeLock(rwlock, SafeRWLock_WRITE);
          statesMap[id] = state;
-      }
-
-      void setReachabilityState(uint16_t id, TargetReachabilityState state)
-      {
-         LOG_DBG(STATES, DEBUG, "Setting new reachability state.", id,
-               ("New state", stateToStr(state)), ("Called from", Backtrace<3>()));
-         RWLockGuard safeLock(rwlock, SafeRWLock_WRITE);
-         statesMap[id].reachabilityState = state;
       }
 
       void setConsistencyState(uint16_t id, TargetConsistencyState state)

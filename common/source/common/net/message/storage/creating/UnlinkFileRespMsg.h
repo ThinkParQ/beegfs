@@ -1,15 +1,15 @@
 #pragma once
 
-#include <common/net/message/SimpleIntMsg.h>
+#include <common/net/message/PostOpIntMsg.h>
 
-class UnlinkFileRespMsg : public SimpleIntMsg
+class UnlinkFileRespMsg : public PostOpIntMsg
 {
    public:
-      UnlinkFileRespMsg(int result) : SimpleIntMsg(NETMSGTYPE_UnlinkFileResp, result)
+      UnlinkFileRespMsg(int result) : PostOpIntMsg(NETMSGTYPE_UnlinkFileResp, result)
       {
       }
 
-      UnlinkFileRespMsg() : SimpleIntMsg(NETMSGTYPE_UnlinkFileResp)
+      UnlinkFileRespMsg() : PostOpIntMsg(NETMSGTYPE_UnlinkFileResp)
       {
       }
 };

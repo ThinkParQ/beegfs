@@ -8,6 +8,9 @@
 
 #define RMDIRMSG_FLAG_HAS_EVENT       1 /* contains file event logging information */
 
+// ask for the parent directory's post-op stat data in the response (older metas ignore it)
+#define RMDIRMSG_COMPAT_FLAG_POSTOPSTAT 1
+
 struct RmDirMsg;
 typedef struct RmDirMsg RmDirMsg;
 
@@ -16,7 +19,7 @@ static inline void RmDirMsg_initFromEntryInfo(RmDirMsg* this, const EntryInfo* p
    const char* delDirName, const struct FileEvent* fileEvent);
 
 // virtual functions
-extern void RmDirMsg_serializePayload(NetMessage* this, SerializeCtx* ctx);
+void RmDirMsg_serializePayload(NetMessage* this, SerializeCtx* ctx);
 
 // inliners
 

@@ -48,8 +48,7 @@ bool Serialization_deserializeStrAlign4(DeserializeCtx* ctx,
 
 // char array (arbitrary binary data) (de)serialization
 void Serialization_serializeCharArray(SerializeCtx* ctx, unsigned arrLen, const char* arrStart);
-bool Serialization_deserializeCharArray(DeserializeCtx* ctx,
-   unsigned* outArrLen, const char** outArrStart, unsigned* outLen);
+bool Serialization_deserializeCharArray(DeserializeCtx* ctx, unsigned* outArrLen, const char** outArrStart);
 
 // nicList (de)serialization
 void Serialization_serializeNicList(SerializeCtx* ctx, NicAddressList* nicList);
@@ -387,8 +386,8 @@ static inline unsigned Serialization_serialLenUInt64(void)
  * ``SERDES_DEFINE_SERIALIZERS`` or ``SERDES_DEFINE_SERIALIZERS_SIMPLE``.
  */
 #define SERDES_DECLARE_SERIALIZERS(NS, Type) \
-   extern void NS##_serialize(SerializeCtx* ctx, const Type* value); \
-   extern bool NS##_deserialize(DeserializeCtx* ctx, Type* value);
+void NS##_serialize(SerializeCtx* ctx, const Type* value); \
+bool NS##_deserialize(DeserializeCtx* ctx, Type* value);
 /**
  * SERDES_DEFINE_SERIALIZERS() - defines serialize and deserialize functions for a given type.
  * @Access access modifiers for the generated functions
@@ -512,8 +511,8 @@ static inline unsigned Serialization_serialLenUInt64(void)
  * ``SERDES_DEFINE_LIST_SERIALIZERS``
  */
 #define SERDES_DECLARE_LIST_SERIALIZERS(NS, Type) \
-   extern void NS##_serialize(SerializeCtx* ctx, const struct list_head* list); \
-   extern bool NS##_deserialize(DeserializeCtx* ctx, struct list_head* list); \
+void NS##_serialize(SerializeCtx* ctx, const struct list_head* list); \
+bool NS##_deserialize(DeserializeCtx* ctx, struct list_head* list); \
 /**
  * SERDES_DEFINE_LIST_SERIALIZERS() - defines list serializers for a given type
  * @Access access modifiers for the generated functions

@@ -138,11 +138,6 @@ class AbstractDatagramListener : public PThread
       }
 
       // getters & setters
-      void setRecvTimeoutMS(int recvTimeoutMS)
-      {
-         this->recvTimeoutMS = recvTimeoutMS;
-      }
-
       uint16_t getUDPPort()
       {
          return udpPort;

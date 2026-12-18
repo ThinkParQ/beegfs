@@ -59,7 +59,7 @@ std::unique_ptr<MirroredMessageResponseState>  UpdateStripePatternMsgEx::execute
    if (entryIDfromPath != entryID)
    {
       // Log error and return
-      return boost::make_unique<ResponseState>(FhgfsOpsErr_INTERNAL);
+      return std::make_unique<ResponseState>(FhgfsOpsErr_INTERNAL);
    }
 
    // Handle secondary case
@@ -70,7 +70,7 @@ std::unique_ptr<MirroredMessageResponseState>  UpdateStripePatternMsgEx::execute
       {
          LogContext(logContext).log(LogTopic_CHUNKBALANCING,  Log_WARNING, "Storage was unable to copy chunk to destination. Stripe pattern will not be updated on secondary. ");
          stripePatternMsgRes = FhgfsOpsErr_INTERNAL;
-         return boost::make_unique<ResponseState>(stripePatternMsgRes);
+         return std::make_unique<ResponseState>(stripePatternMsgRes);
       }
 
       FileInode* inode = FileInode::createFromEntryInfo(entryInfo);
@@ -78,7 +78,7 @@ std::unique_ptr<MirroredMessageResponseState>  UpdateStripePatternMsgEx::execute
       {
          LogContext(logContext).log(LogTopic_CHUNKBALANCING,  Log_WARNING, "Unable to create inode and update stripe pattern on secondary buddy. Ensure a buddy resync operation is started to update stripe pattern on secondary. ");
          stripePatternMsgRes = FhgfsOpsErr_INTERNAL;
-         return boost::make_unique<ResponseState>(stripePatternMsgRes);
+         return std::make_unique<ResponseState>(stripePatternMsgRes);
       }
       //storageResyncRes is either PATHNOTEXISTS or SUCCESS
       if (storageResyncRes == FhgfsOpsErr_PATHNOTEXISTS) //chunk does not exist on storage, check file size to see if file size is smaller than expected
@@ -87,7 +87,7 @@ std::unique_ptr<MirroredMessageResponseState>  UpdateStripePatternMsgEx::execute
          if (!shouldUpdateStripePattern)
          {
             stripePatternMsgRes = storageResyncRes; //set the error result from resync operation and notify storage
-            return boost::make_unique<ResponseState>(stripePatternMsgRes);
+            return std::make_unique<ResponseState>(stripePatternMsgRes);
          }
       }
       //storageResyncRes is SUCCESS
@@ -106,14 +106,14 @@ std::unique_ptr<MirroredMessageResponseState>  UpdateStripePatternMsgEx::execute
       {
          LogContext(logContext).log(LogTopic_CHUNKBALANCING,  Log_WARNING, "Unable to change chunk striping pattern on secondary buddy. Ensure a buddy resync operation is started to update stripe pattern on secondary. ");
          stripePatternMsgRes = FhgfsOpsErr_INTERNAL;
-         return boost::make_unique<ResponseState>(stripePatternMsgRes);
+         return std::make_unique<ResponseState>(stripePatternMsgRes);
       }
       if (eventLogger && fileEvent) //if event logger is available and fileEvent is valid
       {
          logEvent(eventLogger , *fileEvent, eventCtx); //notify event listener of stripe pattern change on secondary
       }
       stripePatternMsgRes = FhgfsOpsErr_SUCCESS;
-      return boost::make_unique<ResponseState>(stripePatternMsgRes);
+      return std::make_unique<ResponseState>(stripePatternMsgRes);
   }
 
    // Handle primary case
@@ -122,7 +122,7 @@ std::unique_ptr<MirroredMessageResponseState>  UpdateStripePatternMsgEx::execute
    {
       LogContext(logContext).log(LogTopic_CHUNKBALANCING,  Log_WARNING, "Unable to obtain GlobalInodeLockStore. There may be orphaned chunks in the system, you may want to perform a filesystem check to ensure all additional chunks are deleted. ");
       stripePatternMsgRes = FhgfsOpsErr_INTERNAL;
-      return boost::make_unique<ResponseState>(stripePatternMsgRes);
+      return std::make_unique<ResponseState>(stripePatternMsgRes);
    }
 
    //refCount already increased by ChunkBalanceMetaSlave so no need to increase it again
@@ -131,7 +131,7 @@ std::unique_ptr<MirroredMessageResponseState>  UpdateStripePatternMsgEx::execute
    {
       LogContext(logContext).log(LogTopic_CHUNKBALANCING,  Log_WARNING, "Unable to obtain file inode. There may be orphaned chunks in the system, you may want to perform a filesystem check to ensure all additional chunks are deleted. ");
       stripePatternMsgRes = FhgfsOpsErr_INTERNAL;
-      return boost::make_unique<ResponseState>(stripePatternMsgRes);
+      return std::make_unique<ResponseState>(stripePatternMsgRes);
    }
 
    if (storageResyncRes != FhgfsOpsErr_SUCCESS  && storageResyncRes != FhgfsOpsErr_PATHNOTEXISTS)  //check result of chunk resync
@@ -143,8 +143,26 @@ std::unique_ptr<MirroredMessageResponseState>  UpdateStripePatternMsgEx::execute
 
       inodeLockStore->releaseFileInode(entryID, LockOperationType::CHUNK_REBALANCING); //release access to the file inode on primary without updating stripe pattern
       stripePatternMsgRes = storageResyncRes; //set the error result from resync operation and notify storage
-      return boost::make_unique<ResponseState>(stripePatternMsgRes);
+      return std::make_unique<ResponseState>(stripePatternMsgRes);
    }
+
+   // Rename to another directory does not check the lock store, so the file may have moved since
+   // it was locked. Check that the inode is still where it was before changing the stripe pattern,
+   // otherwise a new inode would be written and storage would delete a chunk the file still uses
+   std::unique_ptr<FileInode> onDiskInode(FileInode::createFromEntryInfo(entryInfo));
+   if (!onDiskInode)
+   {
+      LogContext(logContext).log(LogTopic_CHUNKBALANCING,  Log_WARNING, "File was moved or removed "
+         "during chunk balancing, stripe pattern will not be updated. There may be orphaned chunks "
+         "in the system, you may want to perform a filesystem check to ensure all additional chunks "
+         "are deleted. chunkPath: " + relativePath + "; entryID: " + entryID + "; localTargetID: "
+         + std::to_string(targetID) + "; destinationTargetID: " + std::to_string(destinationID));
+
+      inodeLockStore->releaseFileInode(entryID, LockOperationType::CHUNK_REBALANCING); //release access to the file inode on primary without updating stripe pattern
+      stripePatternMsgRes = FhgfsOpsErr_PATHNOTEXISTS; //storage keeps the source chunk
+      return std::make_unique<ResponseState>(stripePatternMsgRes);
+   }
+
    //storageResyncRes is either PATHNOTEXISTS or SUCCESS
    if (storageResyncRes == FhgfsOpsErr_PATHNOTEXISTS) //chunk does not exist on storage, check file size to see if file size is smaller than expected
    {
@@ -153,7 +171,7 @@ std::unique_ptr<MirroredMessageResponseState>  UpdateStripePatternMsgEx::execute
       {
          inodeLockStore->releaseFileInode(entryID, LockOperationType::CHUNK_REBALANCING); //release access to the file inode on primary without updating stripe pattern
          stripePatternMsgRes = storageResyncRes; //set the error result from resync operation and notify storage
-         return boost::make_unique<ResponseState>(stripePatternMsgRes);
+         return std::make_unique<ResponseState>(stripePatternMsgRes);
       }
    }
    //storageResyncRes is SUCCESS
@@ -188,7 +206,7 @@ std::unique_ptr<MirroredMessageResponseState>  UpdateStripePatternMsgEx::execute
          + std::to_string(targetID) + "; destinationTargetID: "
          + std::to_string(destinationID));
 
-   return boost::make_unique<ResponseState>(stripePatternMsgRes);
+   return std::make_unique<ResponseState>(stripePatternMsgRes);
 }
 bool UpdateStripePatternMsgEx::setStripePattern(EntryInfo* entryInfo, FileInode& inode, std::string& relativePath, uint16_t localTargetID, uint16_t destinationID)
 {

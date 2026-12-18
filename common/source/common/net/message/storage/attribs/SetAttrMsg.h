@@ -14,6 +14,9 @@
 #define SETATTRMSG_FLAG_INCR_NLINKCNT        8  /* increment nlink count */
 #define SETATTRMSG_FLAG_DECR_NLINKCNT        16 /* decrement nlink count */
 
+// client asks for the entry's post-op stat data in the response (older metas ignore it)
+#define SETATTRMSG_COMPAT_FLAG_POSTOPSTAT    1
+
 
 class SetAttrMsg : public MirroredMessageBase<SetAttrMsg>
 {

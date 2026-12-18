@@ -68,6 +68,8 @@ enum FhgfsOpsErr
    FhgfsOpsErr_INODELOCKED             =    32, // inode is locked, needed for GlobalInodeLock store
    FhgfsOpsErr_FILEACCESS_DENIED       =    33, // file access denied due to current file state restrictions
    FhgfsOpsErr_REMOTEIO                =    34, // corresponds to EREMOTEIO (remote I/O error)
+   FhgfsOpsErr_SPLITMIRRORSTATE        =    35, // unsupported cross-device operation (rename between metas with
+                                                // different mirror states); maps to EXDEV
 
 };
 typedef enum FhgfsOpsErr FhgfsOpsErr;

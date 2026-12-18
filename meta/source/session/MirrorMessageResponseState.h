@@ -2,6 +2,10 @@
 
 #include <common/net/message/control/GenericResponseMsg.h>
 #include <common/storage/EntryInfo.h>
+#include <common/storage/CacheObjectMetadata.h>
+#include <common/storage/StatData.h>
+
+#include <optional>
 
 class MirroredMessageResponseState
 {
@@ -64,6 +68,41 @@ class ErrorCodeResponseState : public MirroredMessageResponseState
       FhgfsOpsErr result;
 };
 
+// ErrorCodeResponseState plus the entry's post-op stat data and cache metadata for a caching client
+// (RespMsgT needs addPostOpStat()). They are not serialized, so the mirrored state is unchanged and a
+// state rebuilt from bytes sends just the result.
+template<typename RespMsgT, uint32_t SerializerTag>
+class PostOpResponseState : public ErrorCodeResponseState<RespMsgT, SerializerTag>
+{
+   typedef ErrorCodeResponseState<RespMsgT, SerializerTag> BaseType;
+
+   public:
+      using BaseType::BaseType;
+
+      void sendResponse(NetMessage::ResponseContext& ctx) override
+      {
+         if (!postOpStat)
+         {
+            BaseType::sendResponse(ctx);
+            return;
+         }
+
+         RespMsgT resp(this->getResult());
+         resp.addPostOpStat(cacheMeta, *postOpStat);
+         ctx.sendResponse(resp);
+      }
+
+      void setPostOpStat(const CacheObjectMetadata& cacheMeta, const StatData& statData)
+      {
+         this->cacheMeta = cacheMeta;
+         this->postOpStat = statData;
+      }
+
+   protected:
+      CacheObjectMetadata cacheMeta;
+      std::optional<StatData> postOpStat;
+};
+
 template<typename RespMsgT, uint32_t SerializerTag>
 class ErrorAndEntryResponseState : public MirroredMessageResponseState
 {
@@ -110,6 +149,41 @@ class ErrorAndEntryResponseState : public MirroredMessageResponseState
 
    private:
       FhgfsOpsErr result;
+
+   protected:
       EntryInfo info;
+};
+
+// ErrorAndEntryResponseState plus the post-op stat data and cache metadata, see PostOpResponseState.
+template<typename RespMsgT, uint32_t SerializerTag>
+class PostOpAndEntryResponseState : public ErrorAndEntryResponseState<RespMsgT, SerializerTag>
+{
+   typedef ErrorAndEntryResponseState<RespMsgT, SerializerTag> BaseType;
+
+   public:
+      using BaseType::BaseType;
+
+      void sendResponse(NetMessage::ResponseContext& ctx) override
+      {
+         if (!postOpStat)
+         {
+            BaseType::sendResponse(ctx);
+            return;
+         }
+
+         RespMsgT resp(this->getResult(), &this->info);
+         resp.addPostOpStat(cacheMeta, *postOpStat);
+         ctx.sendResponse(resp);
+      }
+
+      void setPostOpStat(const CacheObjectMetadata& cacheMeta, const StatData& statData)
+      {
+         this->cacheMeta = cacheMeta;
+         this->postOpStat = statData;
+      }
+
+   private:
+      CacheObjectMetadata cacheMeta;
+      std::optional<StatData> postOpStat;
 };
 

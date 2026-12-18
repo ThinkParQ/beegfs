@@ -11,40 +11,40 @@ struct StandardSocket;
 typedef struct StandardSocket StandardSocket;
 
 
-extern __must_check bool StandardSocket_init(StandardSocket* this, int domain, int type,
+__must_check bool StandardSocket_init(StandardSocket* this, int domain, int type,
    int protocol);
-extern StandardSocket* StandardSocket_construct(int domain, int type, int protocol);
-extern void _StandardSocket_uninit(Socket* this);
+StandardSocket* StandardSocket_construct(int domain, int type, int protocol);
+void _StandardSocket_uninit(Socket* this);
 
 int StandardSocket_getSoRcvBuf(StandardSocket* this);
-extern bool StandardSocket_setSoKeepAlive(StandardSocket* this, bool enable);
-extern bool StandardSocket_setSoBroadcast(StandardSocket* this, bool enable);
-extern bool StandardSocket_setSoRcvBuf(StandardSocket* this, int size);
-extern bool StandardSocket_setTcpNoDelay(StandardSocket* this, bool enable);
-extern bool StandardSocket_setTcpCork(StandardSocket* this, bool enable);
+bool StandardSocket_setSoKeepAlive(StandardSocket* this, bool enable);
+bool StandardSocket_setSoBroadcast(StandardSocket* this, bool enable);
+bool StandardSocket_setSoRcvBuf(StandardSocket* this, int size);
+bool StandardSocket_setTcpNoDelay(StandardSocket* this, bool enable);
+bool StandardSocket_setTcpCork(StandardSocket* this, bool enable);
 
-extern bool _StandardSocket_connectByIP(Socket* this, struct in6_addr ipaddress,
+bool _StandardSocket_connectByIP(Socket* this, struct in6_addr ipaddress,
    unsigned short port);
-extern bool _StandardSocket_bindToAddr(Socket* this, struct in6_addr ipaddress,
+bool _StandardSocket_bindToAddr(Socket* this, struct in6_addr ipaddress,
    unsigned short port);
-extern bool _StandardSocket_listen(Socket* this);
-extern bool _StandardSocket_shutdown(Socket* this);
-extern bool _StandardSocket_shutdownAndRecvDisconnect(Socket* this, int timeoutMS);
+bool _StandardSocket_listen(Socket* this);
+bool _StandardSocket_shutdown(Socket* this);
+bool _StandardSocket_shutdownAndRecvDisconnect(Socket* this, int timeoutMS);
 
-extern ssize_t _StandardSocket_recvT(Socket* this, struct iov_iter* iter, int flags,
+ssize_t _StandardSocket_recvT(Socket* this, struct iov_iter* iter, int flags,
    int timeoutMS);
-extern ssize_t _StandardSocket_sendto(Socket* this, struct iov_iter* iter, int flags,
+ssize_t _StandardSocket_sendto(Socket* this, struct iov_iter* iter, int flags,
    struct sockaddr_in6 *to);
 
-extern ssize_t StandardSocket_recvfrom(StandardSocket* this, struct iov_iter* iter,
+ssize_t StandardSocket_recvfrom(StandardSocket* this, struct iov_iter* iter,
    int flags, struct sockaddr_in6 *from);
-extern ssize_t StandardSocket_recvfromT(StandardSocket* this, struct iov_iter* iter,
+ssize_t StandardSocket_recvfromT(StandardSocket* this, struct iov_iter* iter,
    int flags, struct sockaddr_in6 *from, int timeoutMS);
 
-extern bool _StandardSocket_initSock(StandardSocket* this, int domain, int type,
+bool _StandardSocket_initSock(StandardSocket* this, int domain, int type,
    int protocol);
-extern void __StandardSocket_setAllocMode(StandardSocket* this, gfp_t flags);
-extern int _StandardSocket_setsockopt(StandardSocket* this, int level, int optname, char* optval,
+void __StandardSocket_setAllocMode(StandardSocket* this, gfp_t flags);
+int _StandardSocket_setsockopt(StandardSocket* this, int level, int optname, char* optval,
    int optlen);
 
 // getters & setters

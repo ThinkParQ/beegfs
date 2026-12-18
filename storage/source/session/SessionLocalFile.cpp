@@ -1,10 +1,12 @@
 #include <common/toolkit/serialization/Serialization.h>
 #include <common/storage/quota/ExceededQuotaStore.h>
-#include <net/msghelpers/MsgHelperIO.h>
 #include <program/Program.h>
 #include <storage/ChunkStore.h>
 
 #include "SessionLocalFile.h"
+
+#include <cerrno>
+#include <fcntl.h>
 
 bool SessionLocalFile::Handle::close()
 {
@@ -73,6 +75,22 @@ FhgfsOpsErr SessionLocalFile::openFile(int targetFD, const PathInfo* pathInfo,
    else
    {  // open chunk file (and create dir if necessary)...
 
+      // direct writes need RDWR because the misaligned-offset path issue pread().
+      if (isWriteOpen && (this->openFlags & O_WRONLY))
+      {
+         const Config* cfg = app->getConfig();
+         const auto* const target = app->getStorageTargets()->getTarget(getTargetID());
+         const bool canUseDirect = target && target->isDirectIOCapable()
+            && ( (this->openFlags & O_DIRECT)
+               || cfg->getForceWriteDirectMode() == ForceWriteDirectMode::Force
+               || (cfg->getForceWriteDirectMode() == ForceWriteDirectMode::Auto
+                  && target->isOnNVMe()) );
+         if (canUseDirect)
+         {
+            this->openFlags = (this->openFlags & ~O_WRONLY) | O_RDWR;
+         }
+      }
+
       std::string entryID = getFileID();
       Path chunkDirPath;
       std::string chunkFilePathStr;
@@ -125,8 +143,7 @@ FhgfsOpsErr SessionLocalFile::openFile(int targetFD, const PathInfo* pathInfo,
       {  // just reading the file, no create
          mode_t openMode = S_IRWXU|S_IRWXG|S_IRWXO;
 
-         fd = MsgHelperIO::openat(targetFD, chunkFilePathStr.c_str(), this->openFlags,
-            openMode);
+         fd = ::openat(targetFD, chunkFilePathStr.c_str(), this->openFlags, openMode);
 
          if(fd == -1)
          { // not exists or error
@@ -144,6 +161,8 @@ FhgfsOpsErr SessionLocalFile::openFile(int targetFD, const PathInfo* pathInfo,
             }
          }
       }
+
+      fdModeSwitch.setInitialMode((this->openFlags & O_DIRECT) != 0);
 
       // prepare session data...
       handle->fd = FDHandle(fd);

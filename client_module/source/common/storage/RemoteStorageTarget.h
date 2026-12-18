@@ -17,8 +17,8 @@ typedef struct RemoteStorageTarget RemoteStorageTarget;
 static inline void RemoteStorageTarget_init(RemoteStorageTarget* this);
 static inline void RemoteStorageTarget_uninit(RemoteStorageTarget* this);
 
-extern void RemoteStorageTarget_serialize(SerializeCtx* ctx, const RemoteStorageTarget* this);
-extern bool RemoteStorageTarget_deserialize(DeserializeCtx* ctx, RemoteStorageTarget* outThis);
+void RemoteStorageTarget_serialize(SerializeCtx* ctx, const RemoteStorageTarget* this);
+bool RemoteStorageTarget_deserialize(DeserializeCtx* ctx, RemoteStorageTarget* outThis);
 
 struct RemoteStorageTarget
 {

@@ -5,9 +5,11 @@
 #include <common/net/message/storage/creating/RmLocalDirRespMsg.h>
 #include <common/toolkit/MessagingTk.h>
 #include <components/FileEventLogger.h>
+#include <components/InvalWatch.h>
 #include <components/ModificationEventFlusher.h>
 #include <program/Program.h>
 #include <session/EntryLock.h>
+#include <net/msghelpers/MsgHelperStat.h>
 #include "RmDirMsgEx.h"
 
 
@@ -98,7 +100,7 @@ std::unique_ptr<RmDirMsgEx::ResponseState> RmDirMsgEx::rmDir(ResponseContext& ct
    DirInode* parentDir = metaStore->referenceDir(parentInfo->getEntryID(),
       parentInfo->getIsBuddyMirrored(), true);
    if(!parentDir)
-      return boost::make_unique<ResponseState>(FhgfsOpsErr_PATHNOTEXISTS);
+      return std::make_unique<ResponseState>(FhgfsOpsErr_PATHNOTEXISTS);
 
    DirEntry removeDirEntry(delDirName);
    bool getEntryRes = parentDir->getDirDentry(delDirName, removeDirEntry);
@@ -150,7 +152,20 @@ std::unique_ptr<RmDirMsgEx::ResponseState> RmDirMsgEx::rmDir(ResponseContext& ct
       modEventFlusher->add(ModificationEvent_DIRREMOVED, entryID);
    }
 
-   return boost::make_unique<ResponseState>(retVal);
+   if (!isSecondary && retVal == FhgfsOpsErr_SUCCESS)
+      invalidate_dentry_by_parent_entryid(parentInfo->getEntryID(), delDirName);
+
+   auto response = std::make_unique<ResponseState>(retVal);
+   CacheObjectMetadata cacheMeta;
+   StatData statData;
+
+   // the parent's post-op attributes so the client doesn't refetch it
+   if (!isSecondary && retVal == FhgfsOpsErr_SUCCESS
+         && isMsgHeaderCompatFeatureFlagSet(RMDIRMSG_COMPAT_FLAG_POSTOPSTAT)
+         && MsgHelperStat::postOpStat(ctx, parentInfo, getMsgHeaderUserID(), cacheMeta, statData) )
+      response->setPostOpStat(cacheMeta, statData);
+
+   return response;
 }
 
 /**

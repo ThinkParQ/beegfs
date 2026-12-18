@@ -6,21 +6,21 @@
 
 
 // manipulation
-extern void StringTk_explode(const char* s, char delimiter, StrCpyList* outList);
+void StringTk_explode(const char* s, char delimiter, StrCpyList* outList);
 static inline char* StringTk_strncpyTerminated(char* dest, const char* src, size_t count);
 
 // numerical
 static inline int StringTk_strToInt(const char* s);
 static inline unsigned StringTk_strToUInt(const char* s);
 static inline uint64_t StringTk_strToUInt64(const char* s);
-extern bool StringTk_strToBool(const char* s);
+bool StringTk_strToBool(const char* s);
 
 // construction
 static inline char* StringTk_strDup(const char* s);
 
 static inline char* StringTk_subStr(const char* start, unsigned numChars);
-extern char* StringTk_trimCopy(const char* s);
-extern char* StringTk_kasprintf(const char *fmt, ...);
+char* StringTk_trimCopy(const char* s);
+char* StringTk_kasprintf(const char *fmt, ...);
 
 static inline char* StringTk_intToStr(int a);
 static inline char* StringTk_uintToStr(unsigned a);

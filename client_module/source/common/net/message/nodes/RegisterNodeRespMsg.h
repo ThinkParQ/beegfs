@@ -12,7 +12,7 @@ static inline int RegisterNodeRespMsg_getGrpcPort(RegisterNodeRespMsg* this);
 static inline const char* RegisterNodeRespMsg_getFsUUID(RegisterNodeRespMsg* this);
 
 // virtual functions
-extern bool RegisterNodeRespMsg_deserializePayload(NetMessage* this, DeserializeCtx* ctx);
+bool RegisterNodeRespMsg_deserializePayload(NetMessage* this, DeserializeCtx* ctx);
 
 struct RegisterNodeRespMsg
 {

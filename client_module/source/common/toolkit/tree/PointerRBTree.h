@@ -32,8 +32,8 @@ static inline void PointerRBTree_clear(RBTree* this);
 
 static inline int PointerRBTree_keyCompare(const void* a, const void* b);
 
-extern struct RBTreeIter PointerRBTree_find(RBTree* this, const void* searchKey);
-extern struct RBTreeIter PointerRBTree_begin(RBTree* this);
+struct RBTreeIter PointerRBTree_find(RBTree* this, const void* searchKey);
+struct RBTreeIter PointerRBTree_begin(RBTree* this);
 
 struct RBTreeElem
 {

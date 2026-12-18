@@ -6,6 +6,7 @@
 #include <linux/xattr.h>
 #include <linux/uidgid.h>
 #include "BeeGFSNFS4AclXdr.h"
+#include <components/CacheObject.h>
 
 /* xattr name carrying the NFS4 ACL blob. Userspace convention from
  * nfs4-acl-tools; not a kernel-defined name. */
@@ -45,17 +46,27 @@ struct BeeGFSNFS4PreparedAcl
 };
 
 /*
- * Per-FhgfsInode NFS4 ACL cache state:
- * - fhgfsInode->nfs4_acl_cache == NULL: no NFS4 ACL cache entry is present
- * - status == -ENODATA: negative NFS4 ACL cache entry, meaning no ACL xattr was found
- * - status == 0: positive NFS4 ACL cache entry, and @acl points to the prepared ACL
+ * Cached NFS4 ACL for a single FhgfsInode.
+ *
+ * State is read from fhgfsInode->nfs4_acl_cache:
+ *   NULL            no entry cached; the next lookup fetches from the metadata server
+ *   status == 0     positive entry; @acl holds the prepared ACL
+ *   status == -ENODATA  negative entry; the inode is known to have no ACL
+ *
+ * An entry's freshness is checked by BeeGFSNFS4Acl_isCacheValid() in one of two ways:
+ *   - Invalidation mode: @stamp records the inode's CacheObject state (version, session,
+ *     cacheId) at the moment of the fetch. The entry is stale once the CacheObject has
+ *     advanced past that snapshot, which happens on any invalidation for this inode.
+ *   - Timer mode (remote invalidation disabled or in fallback): @cached_at is compared
+ *     against the configured cache validity window.
  */
 struct BeeGFSNFS4AclCache
 {
-   struct rcu_head rcu;         /* for RCU deferred free */
-   struct BeeGFSNFS4PreparedAcl *acl; /* prepared, immutable NFS4 ACL */
-   Time cached_at;              /* when cache was populated */
-   int status;                  /* 0 => valid ACL, -ENODATA => known absent */
+   struct rcu_head rcu;                /* RCU deferred free */
+   struct BeeGFSNFS4PreparedAcl *acl;  /* prepared, immutable NFS4 ACL (NULL for a negative entry) */
+   Time cached_at;                     /* fetch timestamp; used in timer mode */
+   CacheStamp stamp;                   /* CacheObject snapshot at fetch; used in invalidation mode */
+   int status;                         /* 0 => ACL present, -ENODATA => known absent */
 };
 
 enum BeeGFSNFS4AclCacheLookup

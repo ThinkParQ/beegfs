@@ -21,18 +21,23 @@ const char* GlobalInodeLockStore::opTypeToString(LockOperationType opType)
  * Insert file inode into global lock store with associated operation type.
  * If inode already exists with same operation type, allows lock (increases refCount if requested).
  * If inode already exists with different operation type, rejects lock attempt.
+ * For CHUNK_REBALANCING, the source and destination targets are reserved until the entry is
+ * removed, and a lock attempt using an already reserved target is rejected.
  *
  * @param entryInfo        Entry information of the file
  * @param fileEvent        Optional file event for logging
  * @param increaseRefCount Whether to increase reference count after insertion/validation
  * @param opType           Operation type requesting the lock
+ * @param srcTargetID      CHUNK_REBALANCING only: target the chunk is moved from
+ * @param destTargetID     CHUNK_REBALANCING only: target the chunk is moved to
  *
  * @return FhgfsOpsErr_SUCCESS if lock acquired or refCount increased for same operation type
- *         FhgfsOpsErr_INODELOCKED if already locked by different operation type
+ *         FhgfsOpsErr_INODELOCKED if already locked by different operation type or a target is
+ *            already used by another chunk move of this file
  *         FhgfsOpsErr_INTERNAL if inode creation failed
  */
 FhgfsOpsErr GlobalInodeLockStore::insertFileInode(EntryInfo* entryInfo, FileEvent* fileEvent,
-   bool increaseRefCount, LockOperationType opType)
+   bool increaseRefCount, LockOperationType opType, uint16_t srcTargetID, uint16_t destTargetID)
 {
    RWLockGuard lock(rwlock, SafeRWLock_WRITE);
    std::string entryID = entryInfo->getEntryID();
@@ -54,6 +59,23 @@ FhgfsOpsErr GlobalInodeLockStore::insertFileInode(EntryInfo* entryInfo, FileEven
             "; Existing opType: " + opTypeToString(existingEntry->opType) +
             "; Requested opType: " + opTypeToString(opType));
          return FhgfsOpsErr_INODELOCKED;
+      }
+
+      // REJECT: Another chunk move of this file uses one of these targets. Storage would copy
+      // both chunks into the same chunk file.
+      if (opType == LockOperationType::CHUNK_REBALANCING)
+      {
+         const UInt16Vector& busy = existingEntry->busyTargetIDs;
+         for (uint16_t targetID : {srcTargetID, destTargetID})
+         {
+            if (std::find(busy.begin(), busy.end(), targetID) != busy.end())
+            {
+               LogContext(__func__).log(Log_WARNING,
+                  "Cannot lock inode - target is used by another chunk balancing operation on "
+                  "this file. EntryID: " + entryID + "; targetID: " + std::to_string(targetID));
+               return FhgfsOpsErr_INODELOCKED;
+            }
+         }
       }
 
       // ACCEPT: Same operation type - this is valid (multiple refs from same operation)
@@ -92,6 +114,13 @@ FhgfsOpsErr GlobalInodeLockStore::insertFileInode(EntryInfo* entryInfo, FileEven
          );
          logEvent(eventLogger, *fileEvent, eventCtx);
       }
+   }
+
+   // Reserve the targets until the last reference is released and the entry is removed
+   if (opType == LockOperationType::CHUNK_REBALANCING)
+   {
+      iter->second->busyTargetIDs.push_back(srcTargetID);
+      iter->second->busyTargetIDs.push_back(destTargetID);
    }
 
    // After validation (either new or matching opType), increase refCount if requested
@@ -173,28 +202,6 @@ bool GlobalInodeLockStore::lookupFileInode(EntryInfo* entryInfo)
    RWLockGuard lock(rwlock, SafeRWLock_READ);
    auto iter = this->inodes.find(entryInfo->getEntryID());
    return (iter != this->inodes.end());
-}
-
-/**
- * Note: Remember to call releaseInode() after
- * Get inode object and increase reference counter
- *
- * @return Inode object
- */
-FileInode* GlobalInodeLockStore::getFileInode(EntryInfo* entryInfo)
-{
-   RWLockGuard lock(rwlock, SafeRWLock_WRITE);
-   std::string entryID = entryInfo->getEntryID();
-   GlobalInodeLockMapIter iter = this->inodes.find(entryID);
-
-   if (iter != this->inodes.end() )
-   {
-      FileInode* inode = increaseInodeRefCountUnlocked(iter);
-      // reset timer since we take a new reference on the inode
-      resetTimeCounterUnlocked(entryID);
-      return inode;
-   }
-   return nullptr;
 }
 
 /**

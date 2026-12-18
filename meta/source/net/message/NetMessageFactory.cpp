@@ -47,7 +47,6 @@
 #include <common/net/message/storage/creating/RmChunkPathsRespMsg.h>
 #include <common/net/message/storage/creating/RmDirRespMsg.h>
 #include <common/net/message/storage/creating/RmLocalDirRespMsg.h>
-#include <common/net/message/storage/mirroring/MirrorMetadataRespMsg.h>
 #include <common/net/message/storage/mirroring/ResyncRawInodesRespMsg.h>
 #include <common/net/message/storage/mirroring/ResyncSessionStoreRespMsg.h>
 #include <common/net/message/storage/moving/MovingDirInsertRespMsg.h>
@@ -93,7 +92,8 @@
 #include <net/message/storage/quota/SetExceededQuotaMsgEx.h>
 #include <net/message/storage/attribs/GetEntryInfoMsgEx.h>
 #include <net/message/storage/lookup/LookupIntentMsgEx.h>
-#include <net/message/storage/attribs/ReadInvalidationsMsgEx.h>
+#include <net/message/channel/ReadChannelMsgEx.h>
+#include <net/message/channel/WriteChannelMsgEx.h>
 #include <net/message/storage/attribs/GetXAttrMsgEx.h>
 #include <net/message/storage/attribs/ListXAttrMsgEx.h>
 #include <net/message/storage/attribs/RemoveXAttrMsgEx.h>
@@ -228,7 +228,8 @@ std::unique_ptr<NetMessage> NetMessageFactory::createFromMsgType(unsigned short 
       case NETMSGTYPE_FindOwner: { msg = new FindOwnerMsgEx(); } break;
       case NETMSGTYPE_FindOwnerResp: { msg = new FindOwnerRespMsg(); } break;
       case NETMSGTYPE_GetChunkFileAttribsResp: { msg = new GetChunkFileAttribsRespMsg(); } break;
-      case NETMSGTYPE_ReadInvalidations: { msg = new ReadInvalidationsMsgEx(); } break;
+      case NETMSGTYPE_ReadChannel: { msg = new ReadChannelMsgEx(); } break;
+      case NETMSGTYPE_WriteChannel: { msg = new WriteChannelMsgEx(); } break;
       case NETMSGTYPE_GetEntryInfo: { msg = new GetEntryInfoMsgEx(); } break;
       case NETMSGTYPE_GetEntryInfoResp: { msg = new GetEntryInfoRespMsg(); } break;
       case NETMSGTYPE_GetHighResStats: { msg = new GetHighResStatsMsgEx(); } break;

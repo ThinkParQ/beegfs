@@ -41,45 +41,45 @@ struct NodeConnPool_InitParams
    NicAddressList* localRdmaNicList;
 };
 
-extern void NodeConnPool_init(NodeConnPool* this, NodeConnPool_InitParams const *params);
-extern NodeConnPool* NodeConnPool_construct(NodeConnPool_InitParams const *params);
-extern void NodeConnPool_uninit(NodeConnPool* this);
-extern void NodeConnPool_destruct(NodeConnPool* this);
+void NodeConnPool_init(NodeConnPool* this, NodeConnPool_InitParams const *params);
+NodeConnPool* NodeConnPool_construct(NodeConnPool_InitParams const *params);
+void NodeConnPool_uninit(NodeConnPool* this);
+void NodeConnPool_destruct(NodeConnPool* this);
 
-extern Socket* NodeConnPool_acquireStreamSocket(NodeConnPool* this);
-extern Socket* NodeConnPool_acquireStreamSocketEx(NodeConnPool* this, bool allowWaiting,
+Socket* NodeConnPool_acquireStreamSocket(NodeConnPool* this);
+Socket* NodeConnPool_acquireStreamSocketEx(NodeConnPool* this, bool allowWaiting,
    DevicePriorityContext* devPrioCtx);
-extern void NodeConnPool_releaseStreamSocket(NodeConnPool* this, Socket* sock);
-extern void NodeConnPool_invalidateStreamSocket(NodeConnPool* this, Socket* sock);
-extern unsigned NodeConnPool_disconnectAvailableStreams(NodeConnPool* this);
-extern unsigned NodeConnPool_disconnectAndResetIdleStreams(NodeConnPool* this);
-extern bool NodeConnPool_updateInterfaces(NodeConnPool* this, unsigned short streamPort,
+void NodeConnPool_releaseStreamSocket(NodeConnPool* this, Socket* sock);
+void NodeConnPool_invalidateStreamSocket(NodeConnPool* this, Socket* sock);
+unsigned NodeConnPool_disconnectAvailableStreams(NodeConnPool* this);
+unsigned NodeConnPool_disconnectAndResetIdleStreams(NodeConnPool* this);
+bool NodeConnPool_updateInterfaces(NodeConnPool* this, unsigned short streamPort,
    NicAddressList* nicList);
 
-extern void __NodeConnPool_invalidateSpecificStreamSocket(NodeConnPool* this, Socket* sock);
-extern unsigned __NodeConnPool_invalidateAvailableStreams(NodeConnPool* this,
+void __NodeConnPool_invalidateSpecificStreamSocket(NodeConnPool* this, Socket* sock);
+unsigned __NodeConnPool_invalidateAvailableStreams(NodeConnPool* this,
    bool idleStreamsOnly, bool closeOnRelease);
-extern void __NodeConnPool_resetStreamsIdleFlag(NodeConnPool* this);
-extern bool __NodeConnPool_applySocketOptionsPreConnect(NodeConnPool* this, Socket* sock);
-extern bool __NodeConnPool_applySocketOptionsConnected(NodeConnPool* this, Socket* sock);
+void __NodeConnPool_resetStreamsIdleFlag(NodeConnPool* this);
+bool __NodeConnPool_applySocketOptionsPreConnect(NodeConnPool* this, Socket* sock);
+bool __NodeConnPool_applySocketOptionsConnected(NodeConnPool* this, Socket* sock);
 
-extern void __NodeConnPool_statsAddNic(NodeConnPool* this, NicAddrType_t nicType);
-extern void __NodeConnPool_statsRemoveNic(NodeConnPool* this, NicAddrType_t nicType);
+void __NodeConnPool_statsAddNic(NodeConnPool* this, NicAddrType_t nicType);
+void __NodeConnPool_statsRemoveNic(NodeConnPool* this, NicAddrType_t nicType);
 
-extern void __NodeConnPool_setCompleteFail(NodeConnPool* this);
-extern void __NodeConnPool_setConnSuccess(NodeConnPool* this, struct in6_addr lastSuccessPeerIP,
+void __NodeConnPool_setCompleteFail(NodeConnPool* this);
+void __NodeConnPool_setConnSuccess(NodeConnPool* this, struct in6_addr lastSuccessPeerIP,
    NicAddrType_t lastSuccessNicType);
-extern bool __NodeConnPool_equalsLastSuccess(NodeConnPool* this, struct in6_addr lastSuccessPeerIP,
+bool __NodeConnPool_equalsLastSuccess(NodeConnPool* this, struct in6_addr lastSuccessPeerIP,
    NicAddrType_t lastSuccessNicType);
-extern bool __NodeConnPool_isLastSuccessInitialized(NodeConnPool* this);
-extern bool __NodeConnPool_shouldPrintConnectedLogMsg(NodeConnPool* this,
+bool __NodeConnPool_isLastSuccessInitialized(NodeConnPool* this);
+bool __NodeConnPool_shouldPrintConnectedLogMsg(NodeConnPool* this,
    struct in6_addr currentPeerIP, NicAddrType_t currentNicType);
-extern bool __NodeConnPool_shouldPrintConnectFailedLogMsg(NodeConnPool* this,
+bool __NodeConnPool_shouldPrintConnectFailedLogMsg(NodeConnPool* this,
    struct in6_addr currentPeerIP, NicAddrType_t currentNicType);
 
 
-extern void NodeConnPool_getStats(NodeConnPool* this, NodeConnPoolStats* outStats);
-extern unsigned NodeConnPool_getFirstPeerName(NodeConnPool* this, NicAddrType_t nicType,
+void NodeConnPool_getStats(NodeConnPool* this, NodeConnPoolStats* outStats);
+unsigned NodeConnPool_getFirstPeerName(NodeConnPool* this, NicAddrType_t nicType,
    ssize_t outBufLen, char* outBuf, bool* outIsNonPrimary);
 
 /**
@@ -87,7 +87,7 @@ extern unsigned NodeConnPool_getFirstPeerName(NodeConnPool* this, NicAddrType_t 
  * @param localNicCaps copied
  * @param localRdmaNicList copied
  */
-extern void NodeConnPool_updateLocalInterfaces(NodeConnPool* this, NicAddressList* localNicList,
+void NodeConnPool_updateLocalInterfaces(NodeConnPool* this, NicAddressList* localNicList,
    NicListCapabilities* localNicCaps, NicAddressList* localRdmaNicList);
 
 // getters & setters
@@ -159,6 +159,17 @@ struct NodeConnPool
 
    bool logConnErrors; // false to disable logging during acquireStream()
    bool enableTCPFallback;
+
+   // v2 InvalWatch protocol support advertised by the remote meta node during
+   // handshake. Latched to true on the first successful handshake with a
+   // v2-capable meta; never cleared. Read via READ_ONCE from InvalReader.
+   // Meaningful only for meta nodes (see __NodeConnPool_sendHandshakeMsg).
+   bool serverSupportsInvalV2;
+
+   // Set true after the first successful handshake (SUCCESS or NOTSUPP) so
+   // the per-meta negotiation outcome is logged exactly once per NodeConnPool.
+   // Reconnects do not re-log.
+   bool invalNegotiationLogged;
 
    Mutex mutex;
    Condition changeCond;

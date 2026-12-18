@@ -59,7 +59,7 @@ class WriteLocalFileRDMAMsg : public WriteLocalFileMsgBase, public NetMessageSer
 
       bool isMsgValid() const
       {
-         return rdmaInfo.isValid();
+         return WriteLocalFileMsgBase::isMsgValid() && rdmaInfo.isValid();
       }
 };
 #endif /* BEEGFS_NVFS */

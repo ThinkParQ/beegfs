@@ -26,22 +26,22 @@ struct AckManager;
 typedef struct AckManager AckManager;
 
 
-extern void AckManager_init(AckManager* this, App* app);
-extern AckManager* AckManager_construct(App* app);
-extern void AckManager_uninit(AckManager* this);
-extern void AckManager_destruct(AckManager* this);
+void AckManager_init(AckManager* this, App* app);
+AckManager* AckManager_construct(App* app);
+void AckManager_uninit(AckManager* this);
+void AckManager_destruct(AckManager* this);
 
-extern void _AckManager_requestLoop(AckManager* this);
+void _AckManager_requestLoop(AckManager* this);
 
-extern void __AckManager_run(Thread* this);
-extern void __AckManager_processAckQueue(AckManager* this);
-extern void __AckManager_freeQueueEntry(AckManager* this, AckQueueEntry* ackEntry);
-extern void __AckManager_removeQueueEntriesByNode(AckManager* this, NumNodeID nodeID,
+void __AckManager_run(Thread* this);
+void __AckManager_processAckQueue(AckManager* this);
+void __AckManager_freeQueueEntry(AckManager* this, AckQueueEntry* ackEntry);
+void __AckManager_removeQueueEntriesByNode(AckManager* this, NumNodeID nodeID,
    PointerListIter iter);
-extern void AckManager_addAckToQueue(AckManager* this, NumNodeID metaNodeID, const char* ackID);
+void AckManager_addAckToQueue(AckManager* this, NumNodeID metaNodeID, const char* ackID);
 
 // getters & setters
-extern size_t AckManager_getAckQueueSize(AckManager* this);
+size_t AckManager_getAckQueueSize(AckManager* this);
 
 
 struct AckQueueEntry

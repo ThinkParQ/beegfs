@@ -74,5 +74,5 @@ typedef std::list<FsckTargetID> FsckTargetIDList;
 typedef FsckTargetIDList::iterator FsckTargetIDListIter;
 
 template<>
-struct ListSerializationHasLength<FsckTargetID> : boost::false_type {};
+struct ListSerializationHasLength<FsckTargetID> : std::false_type {};
 

@@ -2,7 +2,7 @@
 #define CONFIG_H_
 
 #include <common/app/config/AbstractConfig.h>
-#include <../generated/MonConfigFields.h>
+#include MON_CONFIG_HEADER_FILE
 
 class Config : public AbstractConfig, public MonConfigFields
 {

@@ -9,6 +9,9 @@
 #define TRUNCFILEMSG_FLAG_USE_QUOTA       1 /* if the message contains quota informations */
 #define TRUNCFILEMSG_FLAG_HAS_EVENT       2 /* contains file event logging information */
 
+// ask for the file's post-op stat data in the response (older metas ignore it)
+#define TRUNCFILEMSG_COMPAT_FLAG_POSTOPSTAT 1
+
 
 struct TruncFileMsg;
 typedef struct TruncFileMsg TruncFileMsg;
@@ -18,7 +21,7 @@ static inline void TruncFileMsg_initFromEntryInfo(TruncFileMsg* this, int64_t fi
    const EntryInfo* entryInfo, const struct FileEvent* fileEvent);
 
 // virtual functions
-extern void TruncFileMsg_serializePayload(NetMessage* this, SerializeCtx* ctx);
+void TruncFileMsg_serializePayload(NetMessage* this, SerializeCtx* ctx);
 
 
 

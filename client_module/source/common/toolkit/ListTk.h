@@ -12,16 +12,16 @@
 
 
 /* includeTcp indicates whether or not to include TCP NICs in the cloned list */
-extern void ListTk_cloneNicAddressList(NicAddressList* nicList, NicAddressList* nicListClone, bool includeTcp);
-extern void ListTk_cloneSortNicAddressList(NicAddressList* nicList, NicAddressList* nicListClone,
+void ListTk_cloneNicAddressList(NicAddressList* nicList, NicAddressList* nicListClone, bool includeTcp);
+void ListTk_cloneSortNicAddressList(NicAddressList* nicList, NicAddressList* nicListClone,
       NicAddressFilter *nicAddressFilter);
-extern void ListTk_copyUInt16ListToVec(UInt16List* srcList, UInt16Vec* destVec);
+void ListTk_copyUInt16ListToVec(UInt16List* srcList, UInt16Vec* destVec);
 
-extern void ListTk_kfreeNicAddressListElems(NicAddressList* nicList);
+void ListTk_kfreeNicAddressListElems(NicAddressList* nicList);
 
-extern void ListTk_kfreeNicAddressStatsListElems(NicAddressStatsList* nicStatsList);
+void ListTk_kfreeNicAddressStatsListElems(NicAddressStatsList* nicStatsList);
 
-extern bool ListTk_listContains(char* searchStr, StrCpyList* list, ssize_t* outPos);
+bool ListTk_listContains(char* searchStr, StrCpyList* list, ssize_t* outPos);
 
 
 #endif /*LISTTK_H_*/

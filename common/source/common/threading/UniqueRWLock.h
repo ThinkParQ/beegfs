@@ -1,7 +1,6 @@
 #pragma once
 
 #include <common/threading/RWLock.h>
-#include <common/threading/SafeRWLock.h>
 
 class UniqueRWLock
 {

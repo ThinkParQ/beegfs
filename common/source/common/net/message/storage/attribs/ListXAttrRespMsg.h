@@ -2,7 +2,12 @@
 
 #include <common/app/log/LogContext.h>
 #include <common/net/message/NetMessage.h>
+#include <common/storage/CacheId.h>
 #include <common/Common.h>
+
+// Compat feature flag: response carries the CacheId minted for this
+// subscribing RPC's inode watch.
+#define LISTXATTRRESPMSG_COMPATFLAG_HAS_CACHEID   0x01
 
 class ListXAttrRespMsg : public NetMessageSerdes<ListXAttrRespMsg>
 {
@@ -25,12 +30,18 @@ class ListXAttrRespMsg : public NetMessageSerdes<ListXAttrRespMsg>
             % obj->value
             % obj->size
             % obj->returnCode;
+
+         if (obj->isMsgHeaderCompatFeatureFlagSet(LISTXATTRRESPMSG_COMPATFLAG_HAS_CACHEID))
+         {
+            ctx % obj->cacheId;
+         }
       }
 
    private:
       StringVector value;
       int32_t size;
       int32_t returnCode;
+      CacheId cacheId = CACHE_ID_NONE;
 
 
    public:
@@ -48,6 +59,14 @@ class ListXAttrRespMsg : public NetMessageSerdes<ListXAttrRespMsg>
       int getSize() const
       {
          return this->size;
+      }
+
+      void setCacheId(CacheId cid)
+      {
+         if (cid == CACHE_ID_NONE)
+            return;
+         this->cacheId = cid;
+         addMsgHeaderCompatFeatureFlag(LISTXATTRRESPMSG_COMPATFLAG_HAS_CACHEID);
       }
 };
 

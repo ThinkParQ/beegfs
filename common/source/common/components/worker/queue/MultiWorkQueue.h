@@ -1,7 +1,7 @@
 #pragma once
 
 #include <common/app/log/LogContext.h>
-#include <common/components/worker/queue/StreamListenerWorkQueue.h>
+#include <common/components/worker/queue/AbstractWorkQueue.h>
 #include <common/components/worker/Work.h>
 #include <common/threading/Mutex.h>
 #include <common/threading/Condition.h>
@@ -13,9 +13,6 @@
 #include "PersonalWorkQueue.h"
 
 #include <mutex>
-
-
-#define MULTIWORKQUEUE_DEFAULT_USERID  (~0) // (usually similar to NETMESSAGE_DEFAULT_USERID)
 
 
 DECLARE_NAMEDEXCEPTION(MultiWorkQueueException, "MultiWorkQueueException")
@@ -31,20 +28,7 @@ typedef MultiWorkQueueMap::value_type MultiWorkQueueMapVal;
 
 
 
-/**
- * Note: We also use these numbers as indices in the MultiWorkQueue::workListVec, so carefully
- * check all related cases when you add/change something here.
- */
-enum QueueWorkType
-{
-   QueueWorkType_DIRECT=0,
-   QueueWorkType_INDIRECT,
-
-   QueueWorkType_FINAL_DONTUSE // the final element as terminating vector index
-};
-
-
-class MultiWorkQueue : public StreamListenerWorkQueue
+class MultiWorkQueue : public AbstractWorkQueue
 {
    private:
       // type definitions
@@ -57,15 +41,17 @@ class MultiWorkQueue : public StreamListenerWorkQueue
       MultiWorkQueue();
       ~MultiWorkQueue();
 
-      Work* waitForDirectWork(HighResolutionStats& newStats, PersonalWorkQueue* personalWorkQueue);
-      Work* waitForAnyWork(HighResolutionStats& newStats, PersonalWorkQueue* personalWorkQueue);
+      Work* waitForDirectWork(HighResolutionStats& newStats,
+         PersonalWorkQueue* personalWorkQueue) override;
+      Work* waitForAnyWork(HighResolutionStats& newStats,
+         PersonalWorkQueue* personalWorkQueue) override;
 
-      void incNumWorkers();
+      void registerWorker(PersonalWorkQueue* personalWorkQueue, QueueWorkType workType) override;
 
       void setIndirectWorkList(AbstractWorkContainer* newWorkList);
 
       void getStatsAsStr(std::string& outIndirectQueueStats, std::string& outDirectQueueStats,
-         std::string& outBusyStats);
+         std::string& outBusyStats) override;
 
 
    private:
@@ -83,7 +69,7 @@ class MultiWorkQueue : public StreamListenerWorkQueue
       HighResolutionStats stats;
 
    public:
-      void addDirectWork(Work* work, unsigned userID = MULTIWORKQUEUE_DEFAULT_USERID)
+      void addDirectWork(Work* work, unsigned userID = ABSTRACTWORKQUEUE_DEFAULT_USERID) override
       {
 #ifdef BEEGFS_DEBUG_PROFILING
          LOG(WORKQUEUES, DEBUG, "Adding direct work item.", work);
@@ -99,7 +85,7 @@ class MultiWorkQueue : public StreamListenerWorkQueue
          newDirectWorkCond.signal();
       }
 
-      void addIndirectWork(Work* work, unsigned userID = MULTIWORKQUEUE_DEFAULT_USERID)
+      void addIndirectWork(Work* work, unsigned userID = ABSTRACTWORKQUEUE_DEFAULT_USERID) override
       {
 #ifdef BEEGFS_DEBUG_PROFILING
          LOG(WORKQUEUES, DEBUG, "Adding indirect work item.", work);
@@ -114,7 +100,7 @@ class MultiWorkQueue : public StreamListenerWorkQueue
          newWorkCond.signal();
       }
 
-      void addPersonalWork(Work* work, PersonalWorkQueue* personalQ)
+      void addPersonalWork(Work* work, PersonalWorkQueue* personalQ) override
       {
          /* note: this is in the here (instead of the PersonalWorkQueue) because the MultiWorkQueue
             mutex also syncs the personal queue. */
@@ -130,25 +116,25 @@ class MultiWorkQueue : public StreamListenerWorkQueue
          newWorkCond.broadcast();
       }
 
-      size_t getDirectWorkListSize()
+      size_t getDirectWorkListSize() override
       {
          std::lock_guard<Mutex> mutexLock(mutex);
          return directWorkList->getSize();
       }
 
-      size_t getIndirectWorkListSize()
+      size_t getIndirectWorkListSize() override
       {
          std::lock_guard<Mutex> mutexLock(mutex);
          return indirectWorkList->getSize();
       }
 
-      bool getIsPersonalQueueEmpty(PersonalWorkQueue* personalQ)
+      bool getIsPersonalQueueEmpty(PersonalWorkQueue* personalQ) override
       {
          std::lock_guard<Mutex> mutexLock(mutex);
          return personalQ->getIsWorkListEmpty();
       }
 
-      size_t getNumPendingWorks()
+      size_t getNumPendingWorks() override
       {
          std::lock_guard<Mutex> mutexLock(mutex);
          return numPendingWorks;
@@ -157,7 +143,7 @@ class MultiWorkQueue : public StreamListenerWorkQueue
       /**
        * Returns current stats and _resets_ them.
        */
-      void getAndResetStats(HighResolutionStats* outStats)
+      void getAndResetStats(HighResolutionStats* outStats) override
       {
          std::lock_guard<Mutex> mutexLock(mutex);
 

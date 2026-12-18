@@ -34,9 +34,11 @@ class RegisterNodeRespMsg : public NetMessageSerdes<RegisterNodeRespMsg>
 
    private:
       NumNodeID nodeNumID;
-      // grpcPort and fsUUID are currently only used on the client. We deserialize them here for
-      // completeness, but don't implement any getters for now.
+      // grpcPort is only used on the client. We deserialize it here for completeness, but don't
+      // implement a getter for now.
       uint16_t grpcPort;
+      // The BeeGFS UUID, which mgmtd assigns to the whole BeeGFS instance. It never changes, so a
+      // node stores it once.
       std::string fsUUID;
 
    public:
@@ -44,6 +46,11 @@ class RegisterNodeRespMsg : public NetMessageSerdes<RegisterNodeRespMsg>
       NumNodeID getNodeNumID() const
       {
          return nodeNumID;
+      }
+
+      const std::string& getFsUUID() const
+      {
+         return fsUUID;
       }
 };
 

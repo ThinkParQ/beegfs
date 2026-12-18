@@ -1,11 +1,14 @@
 #include <common/toolkit/StringTk.h>
 #include <program/Program.h>
 #include <chrono>
+#include <limits>
 
 #include "ChunkBalancerJob.h"
 
 ChunkBalancerJob::ChunkBalancerJob() :
-   PThread("ChunkBalancerJob")
+   PThread("ChunkBalancerJob"),
+   // queue limit is enforced by config, setting internal limit to unlimited to avoid workers blocking
+   syncCandidates(std::numeric_limits<unsigned>::max())
    {}
 
 ChunkBalancerJob::~ChunkBalancerJob()

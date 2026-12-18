@@ -3,6 +3,7 @@
 #include <common/net/message/storage/moving/MovingDirInsertRespMsg.h>
 #include <common/storage/striping/Raid0Pattern.h>
 #include <common/toolkit/MessagingTk.h>
+#include <components/InvalWatch.h>
 #include "MovingDirInsertMsgEx.h"
 
 
@@ -34,7 +35,7 @@ std::unique_ptr<MirroredMessageResponseState> MovingDirInsertMsgEx::executeLocal
    DirInode* parentDir = metaStore->referenceDir(toDirInfo->getEntryID(),
       toDirInfo->getIsBuddyMirrored(), true);
    if(!parentDir)
-      return boost::make_unique<ResponseState>(FhgfsOpsErr_PATHNOTEXISTS);
+      return std::make_unique<ResponseState>(FhgfsOpsErr_PATHNOTEXISTS);
 
    /* create dir-entry and add information about its inode from the given buffer */
 
@@ -77,7 +78,15 @@ std::unique_ptr<MirroredMessageResponseState> MovingDirInsertMsgEx::executeLocal
 
 out:
    metaStore->releaseDir(toDirInfo->getEntryID());
-   return boost::make_unique<ResponseState>(retVal);
+
+   /* cross-meta rename fanout. Rename's source-meta emit for
+    * (toDir, newName) reaches no local watchers when toDir is on a different
+    * meta; the destination-meta insert emits here so those watchers see the
+    * rebind. Primary only. */
+   if (!isSecondary && retVal == FhgfsOpsErr_SUCCESS)
+      invalidate_dentry_by_parent_entryid(toDirInfo->getEntryID(), newName);
+
+   return std::make_unique<ResponseState>(retVal);
 }
 
 void MovingDirInsertMsgEx::forwardToSecondary(ResponseContext& ctx)

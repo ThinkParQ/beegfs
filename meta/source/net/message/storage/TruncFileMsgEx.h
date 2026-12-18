@@ -9,7 +9,7 @@
 class TruncFileMsgEx : public MirroredMessage<TruncFileMsg, FileIDLock>
 {
    public:
-      typedef ErrorCodeResponseState<TruncFileRespMsg, NETMSGTYPE_TruncFile> ResponseState;
+      typedef PostOpResponseState<TruncFileRespMsg, NETMSGTYPE_TruncFile> ResponseState;
 
       virtual bool processIncoming(ResponseContext& ctx) override;
 

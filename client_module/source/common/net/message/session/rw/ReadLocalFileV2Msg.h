@@ -20,7 +20,7 @@ static inline void ReadLocalFileV2Msg_initFromSession(ReadLocalFileV2Msg* this,
    unsigned accessFlags, int64_t offset, int64_t count);
 
 // virtual functions
-extern void ReadLocalFileV2Msg_serializePayload(NetMessage* this, SerializeCtx* ctx);
+void ReadLocalFileV2Msg_serializePayload(NetMessage* this, SerializeCtx* ctx);
 
 
 struct ReadLocalFileV2Msg

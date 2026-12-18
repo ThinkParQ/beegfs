@@ -8,7 +8,7 @@ const std::string PosixACL::accessACLXAttrName = "system.posix_acl_access";
  */
 bool PosixACL::deserializeXAttr(const CharVector& xattr)
 {
-   Deserializer des(&xattr[0], xattr.size());
+   Deserializer des(xattr.data(), xattr.size());
 
    {
       int32_t version;
@@ -40,7 +40,7 @@ void PosixACL::serializeXAttr(CharVector& xattr) const
    // run twice: once with empty buffer, to calculate the size, then with proper buffer
    for (int i = 0; i < 2; i++)
    {
-      Serializer ser(&xattr[0], xattr.size());
+      Serializer ser(i == 0 ? nullptr : xattr.data(), xattr.size());
 
       ser % ACLEntry::POSIX_ACL_XATTR_VERSION;
 

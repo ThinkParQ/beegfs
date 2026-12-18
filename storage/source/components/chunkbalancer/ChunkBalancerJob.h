@@ -25,7 +25,7 @@ class ChunkBalancerJob : public PThread
    private:
       //set maximum parameters of slaves and queues
       static constexpr unsigned CHUNKBALANCERJOB_MAX_SLAVE_LIMIT = 4;
-      static constexpr unsigned CHUNKBALANCERJOB_MAX_FILE_PER_SLAVE_LIMIT = 5000; // number of max items per slave thread
+      static constexpr unsigned CHUNKBALANCERJOB_MAX_FILE_PER_SLAVE_LIMIT = 100; // number of max items per slave thread
    
       static constexpr unsigned CHUNKBALANCERJOB_SLEEP_TIME = 5; //seconds of idle time before chunkbalancerJob checks status of queues again
       static constexpr unsigned CHUNKBALANCERJOB_MAX_TIME_LIMIT = 600;  //maximum time in seconds of empty queue before ChunkBalancerJob shuts itself and slaves down

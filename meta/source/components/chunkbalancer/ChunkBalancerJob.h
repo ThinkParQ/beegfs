@@ -63,7 +63,7 @@ class ChunkBalancerJob : public PThread
          return  this->stats.status == ChunkBalancerJobState_RUNNING ||  this->stats.status == ChunkBalancerJobState_STARTING ||  this->stats.status == ChunkBalancerJobState_IDLE;
       }
 
-      FhgfsOpsErr addChunkSyncCandidate(ChunkSyncCandidateFile* candidate);
+      FhgfsOpsErr addChunkSyncCandidates(std::vector<ChunkSyncCandidateFile>& candidates);
 
       void shutdown();
 

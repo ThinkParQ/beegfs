@@ -51,11 +51,15 @@ std::tuple<FileIDLock, FileIDLock> RefreshEntryInfoMsgEx::lock(EntryLockStore& s
 std::unique_ptr<MirroredMessageResponseState> RefreshEntryInfoMsgEx::executeLocally(
    ResponseContext& ctx, bool isSecondary)
 {
-   add_target_watch_for_connected_watcher(ctx, getEntryInfo());
-   if (getEntryInfo()->getParentEntryID().empty()) // special case: get info for root directory
-      return boost::make_unique<ResponseState>(refreshInfoRoot());
-   else
-      return boost::make_unique<ResponseState>(refreshInfoRec());
+   CacheId inodeCid = mint_inode_cacheid_for_connected_watcher(ctx, getEntryInfo());
+
+   FhgfsOpsErr res = getEntryInfo()->getParentEntryID().empty()
+      ? refreshInfoRoot()      // special case: get info for root directory
+      : refreshInfoRec();
+
+   auto state = std::make_unique<ResponseState>(res);
+   state->setInodeCacheId(inodeCid);
+   return state;
 }
 
 /**

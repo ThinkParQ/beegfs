@@ -10,7 +10,7 @@
 class CloseFileMsgEx : public MirroredMessage<CloseFileMsg, FileIDLock>
 {
    public:
-      typedef ErrorCodeResponseState<CloseFileRespMsg, NETMSGTYPE_CloseFile> ResponseState;
+      typedef PostOpResponseState<CloseFileRespMsg, NETMSGTYPE_CloseFile> ResponseState;
 
       virtual bool processIncoming(ResponseContext& ctx) override;
 

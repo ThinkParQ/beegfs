@@ -18,7 +18,7 @@
 struct RWPagesWork;
 typedef struct RWPagesWork RWPagesWork;
 
-extern bool RWPagesWork_createQueue(App* app, FhgfsChunkPageVec* pageVec, struct inode* inode,
+bool RWPagesWork_createQueue(App* app, FhgfsChunkPageVec* pageVec, struct inode* inode,
    Fhgfs_RWType rwType);
 
 bool RWPagesWork_init(RWPagesWork* this, App* app, struct inode* inode,
@@ -28,14 +28,14 @@ static inline RWPagesWork* RWPagesWork_construct(App* app, struct inode* inode,
 static inline void RWPagesWork_uninit(RWPagesWork* this);
 static inline void RWPagesWork_destruct(RWPagesWork* this);
 
-extern bool RWPagesWork_initworkQueue(void);
-extern void RWPagesWork_destroyWorkQueue(void);
-extern void RWPagesWork_flushWorkQueue(void);
+bool RWPagesWork_initworkQueue(void);
+void RWPagesWork_destroyWorkQueue(void);
+void RWPagesWork_flushWorkQueue(void);
 
 
 // virtual functions
-extern void RWPagesWork_process(struct work_struct* work);
-extern void RWPagesWork_oldProcess(void* data);
+void RWPagesWork_process(struct work_struct* work);
+void RWPagesWork_oldProcess(void* data);
 
 struct RWPagesWork
 {

@@ -15,7 +15,7 @@ class AckNotifiyMsgEx : public MirroredMessage<AckNotifiyMsg, std::tuple<>>
       std::unique_ptr<MirroredMessageResponseState> executeLocally(ResponseContext&, bool) override
       {
          // do nothing at all. MirroredMessage has taken care of everything
-         return boost::make_unique<ResponseState>(FhgfsOpsErr_SUCCESS);
+         return std::make_unique<ResponseState>(FhgfsOpsErr_SUCCESS);
       }
 
       std::tuple<> lock(EntryLockStore&) override { return {}; }

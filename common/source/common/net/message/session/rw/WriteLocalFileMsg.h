@@ -4,6 +4,8 @@
 #include <common/nodes/NumNodeID.h>
 #include <common/storage/PathInfo.h>
 
+#include <limits>
+
 
 #define WRITELOCALFILEMSG_FLAG_SESSION_CHECK        1 /* if session check should be done */
 #define WRITELOCALFILEMSG_FLAG_USE_QUOTA            2 /* if msg contains quota info */
@@ -148,7 +150,10 @@ class WriteLocalFileMsgBase
 
       bool isMsgValid() const
       {
-         return true;
+         // offset and count come straight from the client; the storage write path
+         // relies on both being non-negative and on offset + count not overflowing
+         return offset >= 0 && count >= 0 &&
+            count <= std::numeric_limits<int64_t>::max() - offset;
       }
 };
 

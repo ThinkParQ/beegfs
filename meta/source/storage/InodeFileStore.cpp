@@ -43,8 +43,9 @@ FileInodeReferencer* InodeFileStore::getReferencerAndDeleteFromMap(const std::st
  *
  * Note: remember to call releaseFileInode()
  *
- * @param loadFromDisk - true for the per-directory InodeFileStore, false for references
- *                       from MetaStore (global map)
+ * Note: a shared lock is sufficient here because FileInodeReferencer counts references
+ * atomically and entries are only ever erased under the exclusive lock.
+ *
  * @return NULL if no such file exists
  */
 FileInode* InodeFileStore::referenceLoadedFile(const std::string& entryID)
@@ -63,6 +64,9 @@ FileInode* InodeFileStore::referenceLoadedFile(const std::string& entryID)
 /**
  * Note: remember to call releaseFileInode()
  *
+ * Note: only the load-and-insert case modifies the map, so the lookup is done under a shared
+ * lock first and the exclusive lock is taken only when an inode actually has to be loaded.
+ *
  * @param loadFromDisk - true for the per-directory InodeFileStore, false for references
  *                       from MetaStore (global map)
  * @param checkLockStore - true in most cases, triggers check if file is locked due
@@ -71,6 +75,22 @@ FileInode* InodeFileStore::referenceLoadedFile(const std::string& entryID)
  */
 FileInodeRes InodeFileStore::referenceFileInode(EntryInfo* entryInfo, bool loadFromDisk, bool checkLockStore)
 {
+   {  /* a hit only bumps an atomic refcount, and a miss with nothing to load modifies
+        nothing, so a shared lock is sufficient for both cases. */
+      RWLockGuard lock(rwlock, SafeRWLock_READ);
+
+      InodeMapIter iter = this->inodes.find(entryInfo->getEntryID() );
+      if (iter != this->inodes.end() )
+      {
+         FileInode* inode = referenceFileInodeMapIterUnlocked(iter);
+         return {inode, inode ? FhgfsOpsErr_SUCCESS : FhgfsOpsErr_PATHNOTEXISTS};
+      }
+
+      if (!loadFromDisk)
+         return {nullptr, FhgfsOpsErr_PATHNOTEXISTS};
+   }
+
+   // we have to load and insert => exclusive; the unlocked helper re-does the lookup
    RWLockGuard lock(rwlock, SafeRWLock_WRITE);
    return referenceFileInodeUnlocked(entryInfo, loadFromDisk, checkLockStore);
 }
@@ -186,6 +206,10 @@ FhgfsOpsErr InodeFileStore::getUnreferencedInodeUnlocked(EntryInfo* entryInfo, F
 /**
  * referece an a file from InodeMapIter
  * NOTE: iter should have been checked by the caller: iter != this->inodes.end()
+ *
+ * Locking: callers may hold this->rwlock either shared or exclusive. Taking the reference
+ * under a shared lock is safe because the refcount is atomic and entries are only erased
+ * under the exclusive lock.
  */
 FileInode* InodeFileStore::referenceFileInodeMapIterUnlocked(InodeMapIter& iter)
 {

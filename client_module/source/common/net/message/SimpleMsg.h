@@ -14,8 +14,8 @@ typedef struct SimpleMsg SimpleMsg;
 static inline void SimpleMsg_init(SimpleMsg* this, unsigned short msgType);
 
 // virtual functions
-extern void SimpleMsg_serializePayload(NetMessage* this, SerializeCtx* ctx);
-extern bool SimpleMsg_deserializePayload(NetMessage* this, DeserializeCtx* ctx);
+void SimpleMsg_serializePayload(NetMessage* this, SerializeCtx* ctx);
+bool SimpleMsg_deserializePayload(NetMessage* this, DeserializeCtx* ctx);
 
 
 struct SimpleMsg

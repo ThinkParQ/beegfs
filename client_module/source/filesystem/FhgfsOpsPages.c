@@ -184,12 +184,18 @@ void __FhgfsOpsPages_incInodeFileSizeOnPagedRead(struct inode* inode, loff_t off
 
    if (unlikely(readRes && (offset + (loff_t)readRes > i_size) ) )
    {  // _refreshInode was not sufficient, force a meta-update
-      FhgfsOpsErr refreshRes = FhgfsOpsRemoting_refreshEntry(app, entryInfo);
+      CacheId refreshCid = CACHE_ID_NONE;
+      uint64_t sessionEpoch = BeeCacheSession_currentEpoch();
+      FhgfsOpsErr refreshRes = FhgfsOpsRemoting_refreshEntry(app, entryInfo, &refreshCid);
 
       if (refreshRes != FhgfsOpsErr_SUCCESS)
       {
          Logger_logErr(log, logContext, "Meta Refresh failed.");
       }
+
+      /* RefreshEntry RPC doesn't carry a version — pass 0 (unversioned).
+       * the valid bit still re-flags. */
+      FhgfsInode_updateCacheObjectFromRPC(fhgfsInode, app, refreshCid, 0, sessionEpoch);
 
       // again try to refresh the inode, again the inode must not be flushed to avoid deadlocks
       __FhgfsOps_doRefreshInode(app, inode, NULL, &iSizeHints, true);

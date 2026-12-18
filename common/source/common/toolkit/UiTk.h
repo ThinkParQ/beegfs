@@ -1,13 +1,13 @@
 #pragma once
 
-#include <boost/optional.hpp>
+#include <optional>
 #include <iostream>
 #include <string>
 
 namespace uitk {
 
 bool userYNQuestion(const std::string& question,
-                    boost::optional<bool> defaultAnswer=boost::none,
+                    std::optional<bool> defaultAnswer=std::nullopt,
                     std::istream& input=std::cin);
 
 bool userExactConfirmPrompt(const std::string& question,

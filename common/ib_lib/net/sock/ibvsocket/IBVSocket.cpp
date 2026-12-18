@@ -28,7 +28,10 @@
 
 #define IBVSOCKET_FLOWCONTROL_ONSEND_TIMEOUT_MS  180000
 #define IBVSOCKET_POLL_TIMEOUT_MS                  7500
-#define IBVSOCKET_LISTEN_BACKLOG                    128
+/**
+ * Set to 0 to use the kernel UCMA maximum listener backlog.
+ */
+#define IBVSOCKET_LISTEN_BACKLOG                      0
 #define IBVSOCKET_FLOWCONTROL_MSG_LEN                 1
 #define IBVSOCKET_DEFAULT_TOS                         0
 /**
@@ -810,6 +813,228 @@ err_invalidateSock:
 }
 
 
+/**
+ * Largest transfer IBVSocket_recvBorrowT() can hand out in one call.
+ *
+ * This is the flow control window: the peer sends at most bufNum - 1 buffers before it waits for
+ * a credit, and while buffers are borrowed that credit is deferred until
+ * IBVSocket_recvBorrowRelease() has posted them again. Holding borrowed buffers is therefore no
+ * different from leaving received buffers unread and cannot starve the receive queue, and more
+ * than the window can never arrive within one borrow.
+ */
+size_t IBVSocket_recvBorrowMax(IBVSocket* _this)
+{
+   IBVCommContext* commContext = _this->commContext;
+
+   if(unlikely(_this->errState) || !commContext || (commContext->commCfg.bufNum < 2) )
+      return 0;
+
+   return (size_t)(commContext->commCfg.bufNum - 1) * commContext->commCfg.bufSize;
+}
+
+/**
+ * Borrow up to maxLen bytes as pointers into the registered receive buffers.
+ *
+ * Only whole receive buffers are handed out, and only when both the segment base AND length are
+ * aligned to `alignment`, so every iovec entry is valid for an O_DIRECT write. The receive
+ * buffers come from one page-aligned allocation at multiples of bufSize (see
+ * __IBVSocket_allocAndRegisterBuf); the base alignment is therefore automatic when
+ * `bufSize % alignment == 0` and is otherwise enforced here per-buffer. If connRDMABufSize is
+ * ever misconfigured relative to the storage block size, misaligned buffers are rejected
+ * individually and left for the copying recv path.
+ *
+ * Adjacent slices are coalesced, and since the buffers are consecutive in one allocation and a
+ * reliable connection completes in posting order, a run of them usually collapses into a single
+ * iovec entry.
+ *
+ * Anything that does not qualify, a partially consumed buffer, a short final segment, one that
+ * would overshoot maxLen, is left in incompleteRecv for the ordinary copying recv to pick up. So
+ * a return of 0 is normal and simply means "use recvT()".
+ *
+ * @return bytes borrowed, 0 if nothing qualified, -ETIMEDOUT or -ECOMM on failure with nothing
+ *    borrowed. The caller must call IBVSocket_recvBorrowRelease() iff this returned > 0.
+ */
+static ssize_t __IBVSocket_recvBorrowCollect(IBVSocket* _this, size_t maxLen, size_t alignment,
+   int timeoutMS, struct iovec* outIov, int iovMax, int* outIovCount)
+{
+   IBVCommContext* commContext = _this->commContext;
+   struct ibv_wc* wc = &commContext->incompleteRecv.wc;
+   size_t total = 0;
+   int iovCount = 0;
+
+   *outIovCount = 0;
+
+   if(unlikely(_this->errState) )
+      return -ECOMM;
+
+   if(unlikely(commContext->borrow.numBufs) )
+   { // previous borrow was never released, that is a caller bug
+      LOG(SOCKLIB, WARNING, "recvBorrowT() called with buffers still borrowed.",
+         commContext->borrow.numBufs);
+      return -ECOMM;
+   }
+
+   if(unlikely(!iovMax) )
+      return 0;
+
+   while(total < maxLen)
+   {
+      size_t bufIndex;
+      size_t avail;
+      char* bufStart;
+
+      if(!commContext->incompleteRecv.isAvailable)
+      {
+         int flowControlRes;
+         int recvWCRes;
+
+         if(total)
+         { /* we already have something: only take more if it is there for the taking, never block
+              and never risk a timeout that would throw away what we hold. A real error (< 0)
+              still has to invalidate the socket, though, so peer socket ops fail fast rather
+              than trundling on with a broken connection. */
+            flowControlRes = __IBVSocket_flowControlOnSendWait(_this, 0);
+            if(flowControlRes < 0)
+               _this->errState = -1;
+            if(flowControlRes <= 0)
+               break;
+
+            recvWCRes = __IBVSocket_recvWC(_this, 0, wc);
+            if(recvWCRes < 0)
+               _this->errState = -1;
+            if(recvWCRes <= 0)
+               break;
+         }
+         else
+         {
+            flowControlRes = __IBVSocket_flowControlOnSendWait(_this, timeoutMS);
+            if(flowControlRes <= 0)
+            {
+               if(unlikely(flowControlRes < 0))
+                  _this->errState = -1;
+               return likely(!flowControlRes) ? -ETIMEDOUT : -ECOMM;
+            }
+
+            recvWCRes = __IBVSocket_recvWC(_this, timeoutMS, wc);
+            if(recvWCRes <= 0)
+            {
+               if(unlikely(recvWCRes < 0))
+                  _this->errState = -1;
+               return likely(!recvWCRes) ? -ETIMEDOUT : -ECOMM;
+            }
+         }
+
+         commContext->incompleteRecv.completedOffset = 0;
+         commContext->incompleteRecv.isAvailable = 1;
+      }
+      else
+      if(commContext->incompleteRecv.completedOffset)
+         break; // partially consumed, its data no longer starts at the buffer base
+
+      bufIndex = wc->wr_id - IBVSOCKET_RECV_WORK_ID_OFFSET;
+      avail = wc->byte_len;
+      bufStart = commContext->recvBufs[bufIndex];
+
+      // A CQ entry from a healthy RC receive reports byte_len ≤ the posted SGE length, which is
+      // bufSize; anything larger would let iov_base + avail run past the registered allocation
+      // and hand the pwritev an OOB slice. Not observed in practice, but a real block device is
+      // downstream of this iovec now — treat a bogus byte_len as a disqualifier and stop taking
+      // more work from this WC.
+      //
+      // Base alignment: when bufSize is a multiple of `alignment` every buffer sits at an
+      // aligned address because recvBufs[0] is page-aligned. If bufSize happens not to be a
+      // multiple (e.g. operator sets connRDMABufSize = 12000 with a 512-byte DMA device), only
+      // some buffers land at aligned offsets; the per-base mask check filters the rest out so
+      // the caller never passes a misaligned iov entry to pwritev.
+      if( (avail == 0) ||
+          (avail > commContext->commCfg.bufSize) ||
+          (avail > (maxLen - total) ) ||
+          (alignment && (avail % alignment) ) ||
+          (alignment && ((uintptr_t)bufStart % alignment) ) ||
+          (commContext->borrow.numBufs >= commContext->commCfg.bufNum - 1) )
+         break;
+
+      if(iovCount &&
+         ( ( (char*)outIov[iovCount-1].iov_base + outIov[iovCount-1].iov_len) == bufStart) )
+         outIov[iovCount-1].iov_len += avail; // contiguous with the previous slice
+      else
+      {
+         if(iovCount >= iovMax)
+            break;
+
+         outIov[iovCount].iov_base = bufStart;
+         outIov[iovCount].iov_len = avail;
+         iovCount++;
+      }
+
+      commContext->borrow.bufIndex[commContext->borrow.numBufs++] = bufIndex;
+      total += avail;
+
+      // consumed as far as this socket is concerned, but deliberately not re-posted yet
+      commContext->incompleteRecv.isAvailable = 0;
+      commContext->incompleteRecv.completedOffset = 0;
+   }
+
+   *outIovCount = iovCount;
+
+   return (ssize_t)total;
+}
+
+static void __IBVSocket_sendPendingCredit(IBVSocket* _this)
+{
+   IBVCommContext* commContext = _this->commContext;
+
+   if(!commContext->borrow.creditPending)
+      return;
+
+   commContext->borrow.creditPending = 0;
+
+   if(!_this->errState && __IBVSocket_flowControlSendCredit(_this) )
+      _this->errState = -1;
+}
+
+ssize_t IBVSocket_recvBorrowT(IBVSocket* _this, size_t maxLen, size_t alignment, int timeoutMS,
+   struct iovec* outIov, int iovMax, int* outIovCount)
+{
+   IBVCommContext* commContext = _this->commContext;
+   ssize_t res;
+
+   commContext->borrow.inProgress = 1;
+   res = __IBVSocket_recvBorrowCollect(_this, maxLen, alignment, timeoutMS, outIov, iovMax,
+      outIovCount);
+   commContext->borrow.inProgress = 0;
+
+   if(!commContext->borrow.numBufs)
+      __IBVSocket_sendPendingCredit(_this);
+
+   return res;
+}
+
+/**
+ * Return borrowed buffers to the receive queue. Must be called exactly once after a
+ * IBVSocket_recvBorrowT() that returned > 0, and not before the caller has finished with the
+ * memory.
+ */
+void IBVSocket_recvBorrowRelease(IBVSocket* _this)
+{
+   IBVCommContext* commContext = _this->commContext;
+   unsigned i;
+
+   for(i = 0; i < commContext->borrow.numBufs; i++)
+   {
+      if(unlikely(__IBVSocket_postRecv(_this, commContext, commContext->borrow.bufIndex[i]) ) )
+      {
+         LOG(SOCKLIB, WARNING, "recvBorrowRelease: __IBVSocket_postRecv failed",
+             ("slot", i), ("of", commContext->borrow.numBufs));
+         _this->errState = -1;
+      }
+   }
+
+   commContext->borrow.numBufs = 0;
+
+   __IBVSocket_sendPendingCredit(_this);
+}
+
 ssize_t IBVSocket_recv(IBVSocket* _this, char* buf, size_t bufLen, int flags)
 {
    const int timeoutMS = IBVSOCKET_RECV_TIMEOUT_MS;
@@ -1049,9 +1274,21 @@ bool __IBVSocket_createCommContext(IBVSocket* _this, struct rdma_cm_id* cm_id,
    }
 
    commContext->recvBufs = (char**)calloc(1, commCfg->bufNum * sizeof(char*) );
+   if(!commContext->recvBufs)
+   {
+      LOG(SOCKLIB, WARNING, "Couldn't allocate recvBufs.");
+      goto err_cleanup;
+   }
 
    for(i=0; i < commCfg->bufNum; i++)
       commContext->recvBufs[i] = &commContext->recvBuf[i * commCfg->bufSize];
+
+   commContext->borrow.bufIndex = (size_t*)calloc(commCfg->bufNum, sizeof(size_t) );
+   if(!commContext->borrow.bufIndex)
+   {
+      LOG(SOCKLIB, WARNING, "Couldn't allocate borrow bufIndex.");
+      goto err_cleanup;
+   }
 
 
    commContext->sendBuf = __IBVSocket_allocAndRegisterBuf(
@@ -1063,6 +1300,11 @@ bool __IBVSocket_createCommContext(IBVSocket* _this, struct rdma_cm_id* cm_id,
    }
 
    commContext->sendBufs = (char**)calloc(1, commCfg->bufNum * sizeof(char*) );
+   if(!commContext->sendBufs)
+   {
+      LOG(SOCKLIB, WARNING, "Couldn't allocate sendBufs.");
+      goto err_cleanup;
+   }
 
    for(i=0; i < commCfg->bufNum; i++)
       commContext->sendBufs[i] = &commContext->sendBuf[i * commCfg->bufSize];
@@ -1282,6 +1524,7 @@ void __IBVSocket_cleanupCommContext(struct rdma_cm_id* cm_id, IBVCommContext* co
    SAFE_FREE(commContext->sendBuf);
    SAFE_FREE(commContext->recvBufs);
    SAFE_FREE(commContext->sendBufs);
+   SAFE_FREE(commContext->borrow.bufIndex);
 
    if(commContext->pd)
    {
@@ -1485,30 +1728,41 @@ int __IBVSocket_postRead(IBVSocket* _this, IBVCommDest* remoteDest,
 }
 
 #ifdef BEEGFS_NVFS
-static bool __IBVSocket_getBufferKey(IBVCommContext *commContext, char *buffer, unsigned *key)
+static bool __IBVSocket_getBufferKey(IBVCommContext *commContext, char *buffer, size_t bufLen,
+   unsigned *key)
 {
    struct ibv_mr *mr = NULL;
 
-   MRMap::const_iterator iter = commContext->workerMRs->find(buffer);
+   // It is assumed that buffer points into the first page of a page aligned Worker buffer of
+   // WORKER_BUFOUT_SIZE (e.g. shifted by a sub-block offset), so rounding down yields its base.
+   const uintptr_t pageMask = static_cast<uintptr_t>(sysconf(_SC_PAGESIZE)) - 1;
+   char* base = reinterpret_cast<char*>(reinterpret_cast<uintptr_t>(buffer) & ~pageMask);
+
+   MRMap::const_iterator iter = commContext->workerMRs->find(base);
 
    if (iter == commContext->workerMRs->end())
    {
-      // It is assumed that buffer came from a Worker and is WORKER_BUFOUT_SIZE.
       // TODO: pass around a Buffer with a length instead of unqualified char*.
       // This cache of ibv_mr will potentially grow to Workers * Targets
       // and the ibv_mr instances hang around until the IBVSocket is destroyed.
       // That is probably something to look into...
-      if (unlikely(__IBVSocket_registerBuf(commContext, buffer, WORKER_BUFOUT_SIZE, &mr)))
+      if (unlikely(__IBVSocket_registerBuf(commContext, base, WORKER_BUFOUT_SIZE, &mr)))
       {
          LOG(SOCKLIB, WARNING, "ibv_postWrite(): failed to register buffer.");
          return false;
       }
 
-      commContext->workerMRs->insert({buffer, mr});
+      commContext->workerMRs->insert({base, mr});
    }
    else
    {
       mr = iter->second;
+   }
+
+   if (unlikely(buffer + bufLen > static_cast<char*>(mr->addr) + mr->length))
+   {
+      LOG(SOCKLIB, WARNING, "ibv_postRDMA(): buffer exceeds registered worker buffer.");
+      return false;
    }
 
    *key = mr->lkey;
@@ -1618,7 +1872,7 @@ static int __IBVSocket_postRDMA(IBVSocket* _this, ibv_wr_opcode opcode,
 
    if (unlikely(lkey == 0))
    {
-      if (unlikely(!__IBVSocket_getBufferKey(commContext, localBuf, &lkey)))
+      if (unlikely(!__IBVSocket_getBufferKey(commContext, localBuf, bufLen, &lkey)))
       {
          LOG(SOCKLIB, WARNING, "ibv_postRDMA(): no local key.");
          return -1;
@@ -1780,6 +2034,9 @@ int __IBVSocket_flowControlOnRecv(IBVSocket* _this, int timeoutMS)
    commContext->numSendBufsLeft = commContext->commCfg.bufNum - 1; /* (see
       createCommContext() for "-1" reason) */
 
+   if(commContext->borrow.creditPending)
+      return 0;
+
    // send control packet if recv counter expires...
 
    #ifdef BEEGFS_DEBUG
@@ -1791,37 +2048,52 @@ int __IBVSocket_flowControlOnRecv(IBVSocket* _this, int timeoutMS)
 
    if(!commContext->numReceivedBufsLeft)
    {
-      size_t currentBufIndex;
-      int postRes;
-
-      if(commContext->incompleteSend.numAvailable == commContext->commCfg.bufNum)
-      { // wait for all (!) incomplete sends
-
-         /* note: it's ok that all send bufs are used up, because it's possible that we do a lot of
-            recv without the user sending any data in between (so the bufs were actually used up by
-            flow control). */
-
-         int waitRes = __IBVSocket_waitForTotalSendCompletion(
-            _this, commContext->incompleteSend.numAvailable, 0, 0);
-         if(waitRes < 0)
-            return -1;
-
-         commContext->incompleteSend.numAvailable = 0;
-      }
-
-      currentBufIndex = commContext->incompleteSend.numAvailable;
-
-      commContext->incompleteSend.numAvailable++; /* inc'ed before postSend() for conn checks */
-
-      postRes = __IBVSocket_postSend(_this, currentBufIndex, IBVSOCKET_FLOWCONTROL_MSG_LEN);
-      if(unlikely(postRes) )
+      // borrowed buffers are not posted yet, the credit must wait for IBVSocket_recvBorrowRelease()
+      if(commContext->borrow.inProgress || commContext->borrow.numBufs)
       {
-         commContext->incompleteSend.numAvailable--;
-         return -1;
+         commContext->borrow.creditPending = 1;
+         return 0;
       }
 
+      return __IBVSocket_flowControlSendCredit(_this);
+   }
 
-      // note: numReceivedBufsLeft is reset during postSend() flow control
+   return 0;
+}
+
+/**
+ * @return 0 on success, -1 on error
+ */
+int __IBVSocket_flowControlSendCredit(IBVSocket* _this)
+{
+   IBVCommContext* commContext = _this->commContext;
+   size_t currentBufIndex;
+   int postRes;
+
+   if(commContext->incompleteSend.numAvailable == commContext->commCfg.bufNum)
+   { // wait for all (!) incomplete sends
+
+      /* note: it's ok that all send bufs are used up, because it's possible that we do a lot of
+         recv without the user sending any data in between (so the bufs were actually used up by
+         flow control). */
+
+      int waitRes = __IBVSocket_waitForTotalSendCompletion(
+         _this, commContext->incompleteSend.numAvailable, 0, 0);
+      if(waitRes < 0)
+         return -1;
+
+      commContext->incompleteSend.numAvailable = 0;
+   }
+
+   currentBufIndex = commContext->incompleteSend.numAvailable;
+
+   commContext->incompleteSend.numAvailable++; /* inc'ed before postSend() for conn checks */
+
+   postRes = __IBVSocket_postSend(_this, currentBufIndex, IBVSOCKET_FLOWCONTROL_MSG_LEN);
+   if(unlikely(postRes) )
+   {
+      commContext->incompleteSend.numAvailable--;
+      return -1;
    }
 
    return 0;

@@ -16,7 +16,7 @@ typedef struct OpenFileRespMsg OpenFileRespMsg;
 static inline void OpenFileRespMsg_init(OpenFileRespMsg* this);
 
 // virtual functions
-extern bool OpenFileRespMsg_deserializePayload(NetMessage* this, DeserializeCtx* ctx);
+bool OpenFileRespMsg_deserializePayload(NetMessage* this, DeserializeCtx* ctx);
 
 // inliners
 static inline StripePattern* OpenFileRespMsg_createPattern(OpenFileRespMsg* this);

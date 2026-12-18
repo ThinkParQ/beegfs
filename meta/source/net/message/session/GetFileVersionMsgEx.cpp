@@ -31,12 +31,12 @@ std::unique_ptr<MirroredMessageResponseState> GetFileVersionMsgEx::executeLocall
       // The GetFileVersionMsgResponseState constructor sets default values for 'result' and
       // 'version', indicating an error condition, eliminating the need to specify them
       // separately. Hence, returning a ResponseState with the moved 'resp'.
-      return boost::make_unique<ResponseState>(std::move(resp));
+      return std::make_unique<ResponseState>(std::move(resp));
    }
 
    resp.setGetFileVersionResult(FhgfsOpsErr_SUCCESS);
    resp.setFileVersion(inode->getFileVersion());
    metaStore.releaseFile(getEntryInfo().getParentEntryID(), inode);
 
-   return boost::make_unique<ResponseState>(std::move(resp));
+   return std::make_unique<ResponseState>(std::move(resp));
 }

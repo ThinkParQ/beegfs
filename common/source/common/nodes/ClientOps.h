@@ -22,16 +22,6 @@ class ClientOps
       IdOpsMap getDiffOpsMap() const;
       OpsList getDiffSumOpsList() const;
 
-      const IdOpsMap& getAbsoluteOpsMap() const
-      {
-         return idOpsMap;
-      }
-
-      const OpsList& getAbsoluteSumOpsList() const
-      {
-         return sumOpsList;
-      }
-
       void clear();
 
 

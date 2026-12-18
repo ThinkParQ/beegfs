@@ -1,20 +1,12 @@
 #pragma once
 
 #include <common/app/config/AbstractConfig.h>
-#include <../generated/StorageConfigFields.h>
+#include STORAGE_CONFIG_HEADER_FILE
 
-/**
- * Find out whether this distro hash sync_file_range() support (added in linux-2.6.17, glibc 2.6).
- * Note: Problem is that RHEL 5 defines SYNC_FILE_RANGE_WRITE, but uses glibc 2.5 which has no
- * sync_file_range support, so linker complains about undefined reference.
- */
-#ifdef __GNUC__
-   #include <features.h>
-   #include <fcntl.h>
-   #if __GLIBC_PREREQ(2, 6) && defined(SYNC_FILE_RANGE_WRITE)
-      #define CONFIG_DISTRO_HAS_SYNC_FILE_RANGE
-   #endif
-#endif
+// Raw operator intent for tuneForceWriteDirect. Off = never force O_DIRECT;
+// Auto = force O_DIRECT iff NVMe detection resolves storage target to NVMe device.
+// Force = forces O_Direct regardless what NVMe detection says (not recommended)
+enum class ForceWriteDirectMode { Off, Auto, Force };
 
 
 class Config : public AbstractConfig, public StorageConfigFields
@@ -28,6 +20,7 @@ class Config : public AbstractConfig, public StorageConfigFields
 
       std::list<Path> storageDirectories;
       std::list<std::string> storeFsUUIDs;
+      ForceWriteDirectMode forceWriteDirectMode = ForceWriteDirectMode::Auto;
 
       // internals
 
@@ -45,4 +38,7 @@ class Config : public AbstractConfig, public StorageConfigFields
       const std::list<Path>& getStorageDirectories() const { return storageDirectories; }
 
       const std::list<std::string>& getStoreFsUUIDs() const { return storeFsUUIDs; }
+
+      ForceWriteDirectMode getForceWriteDirectMode() const { return forceWriteDirectMode; }
+
 };

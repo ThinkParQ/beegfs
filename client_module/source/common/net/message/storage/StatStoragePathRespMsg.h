@@ -13,7 +13,7 @@ typedef struct StatStoragePathRespMsg StatStoragePathRespMsg;
 static inline void StatStoragePathRespMsg_init(StatStoragePathRespMsg* this);
 
 // virtual functions
-extern bool StatStoragePathRespMsg_deserializePayload(NetMessage* this, DeserializeCtx* ctx);
+bool StatStoragePathRespMsg_deserializePayload(NetMessage* this, DeserializeCtx* ctx);
 
 
 struct StatStoragePathRespMsg

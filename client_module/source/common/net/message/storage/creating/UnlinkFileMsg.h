@@ -7,6 +7,9 @@
 
 #define UNLINKFILEMSG_FLAG_HAS_EVENT       1 /* contains file event logging information */
 
+// ask for the parent directory's post-op stat data in the response (older metas ignore it)
+#define UNLINKFILEMSG_COMPAT_FLAG_POSTOPSTAT 1
+
 struct UnlinkFileMsg;
 typedef struct UnlinkFileMsg UnlinkFileMsg;
 
@@ -15,7 +18,7 @@ static inline void UnlinkFileMsg_initFromEntryInfo(UnlinkFileMsg* this,
    const EntryInfo* parentInfo, const char* delFileName, const struct FileEvent* fileEvent);
 
 // virtual functions
-extern void UnlinkFileMsg_serializePayload(NetMessage* this, SerializeCtx* ctx);
+void UnlinkFileMsg_serializePayload(NetMessage* this, SerializeCtx* ctx);
 
 
 struct UnlinkFileMsg

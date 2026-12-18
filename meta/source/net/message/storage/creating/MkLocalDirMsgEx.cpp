@@ -99,7 +99,7 @@ std::unique_ptr<MirroredMessageResponseState> MkLocalDirMsgEx::executeLocally(Re
    if (mkRes == FhgfsOpsErr_SUCCESS && shouldFixTimestamps())
       fixInodeTimestamp(newDir, dirTimestamps);
 
-   return boost::make_unique<ResponseState>(mkRes);
+   return std::make_unique<ResponseState>(mkRes);
 }
 
 void MkLocalDirMsgEx::forwardToSecondary(ResponseContext& ctx)

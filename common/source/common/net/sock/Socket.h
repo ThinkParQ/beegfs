@@ -15,6 +15,7 @@
 #include "SocketTimeoutException.h"
 
 #include <sched.h>
+#include <sys/uio.h>
 
 
 class Socket : public Channel
@@ -41,6 +42,34 @@ class Socket : public Channel
 
       virtual ssize_t recv(void *buf, size_t len, int flags) = 0;
       virtual ssize_t recvT(void *buf, size_t len, int flags, int timeoutMS) = 0;
+
+      /**
+       * Zero-copy receive: hand the caller pointers into the socket's own receive buffers instead
+       * of copying out of them.
+       *
+       * Only RDMA sockets implement this, because only they have registered buffers that are
+       * page aligned and stable until released.
+       *
+       * recvBorrowMax() is the largest transfer that can be borrowed at once. It is bounded by
+       * the socket's flow control window, i.e. what the peer may send before it needs a credit.
+       *
+       * recvBorrowT() borrows *up to* maxLen bytes and returns how many it got, which can be
+       * less, including 0 when nothing qualifies. It only ever hands out whole receive buffers
+       * whose length is a multiple of `alignment`, so the result is safe to pass to an O_DIRECT
+       * pwritev(). Anything that does not qualify is left for the next recvT() call.
+       *
+       * recvBorrowRelease() must be called once after every recvBorrowT() that returned > 0, and
+       * only after the caller is done reading the memory. It returns the buffers to the receive
+       * queue. Do not send on the socket in between.
+       */
+      virtual size_t recvBorrowMax() const { return 0; }
+      virtual ssize_t recvBorrowT(size_t maxLen, size_t alignment, int timeoutMS,
+         struct iovec* outIov, int iovMax, int* outIovCount)
+      {
+         *outIovCount = 0;
+         return 0;
+      }
+      virtual void recvBorrowRelease() { }
 
       void connect(const IPAddress& ipaddress, uint16_t port);
       void bind(uint16_t port);

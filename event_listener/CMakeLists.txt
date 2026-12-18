@@ -1,22 +1,17 @@
-include_directories(
-	include
+add_executable(beegfs-event-listener
+  "source/beegfs-event-listener.cpp"
+  "source/beegfs-file-event-log.cpp"
+  "source/seqpacket-reader-new-protocol.cpp"
+  "include/beegfs/beegfs_file_event_log.hpp"
+  "include/beegfs/seqpacket-reader-new-protocol.hpp"
+)
+target_include_directories(beegfs-event-listener PRIVATE
+  "include"
 )
 
-add_executable(
-	beegfs-event-listener
-	source/beegfs-event-listener.cpp
-	include/beegfs/beegfs_file_event_log.hpp
-)
-
-install(
-	TARGETS beegfs-event-listener
-	DESTINATION "usr/sbin"
-	COMPONENT "event-listener"
-)
 
 install(
-	FILES "include/beegfs/beegfs_file_event_log.hpp"
-	DESTINATION "usr/include/beegfs"
-	COMPONENT "event-listener"
+  TARGETS beegfs-event-listener
+  DESTINATION "opt/beegfs/sbin"
+  COMPONENT utils
 )
-

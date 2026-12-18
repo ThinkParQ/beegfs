@@ -20,14 +20,14 @@ static inline void BuddyMirrorPattern_uninit(StripePattern* this);
 static inline void __BuddyMirrorPattern_assignVirtualFunctions(BuddyMirrorPattern* this);
 
 // virtual functions
-extern bool BuddyMirrorPattern_deserializePattern(StripePattern* this, DeserializeCtx* ctx);
+bool BuddyMirrorPattern_deserializePattern(StripePattern* this, DeserializeCtx* ctx);
 
-extern size_t BuddyMirrorPattern_getStripeTargetIndex(StripePattern* this, int64_t pos);
-extern uint16_t BuddyMirrorPattern_getStripeTargetID(StripePattern* this, int64_t pos);
-extern void BuddyMirrorPattern_getStripeTargetIDsCopy(StripePattern* this, UInt16Vec* outTargetIDs);
-extern UInt16Vec* BuddyMirrorPattern_getStripeTargetIDs(StripePattern* this);
-extern unsigned BuddyMirrorPattern_getMinNumTargets(StripePattern* this);
-extern unsigned BuddyMirrorPattern_getDefaultNumTargets(StripePattern* this);
+size_t BuddyMirrorPattern_getStripeTargetIndex(StripePattern* this, int64_t pos);
+uint16_t BuddyMirrorPattern_getStripeTargetID(StripePattern* this, int64_t pos);
+void BuddyMirrorPattern_getStripeTargetIDsCopy(StripePattern* this, UInt16Vec* outTargetIDs);
+UInt16Vec* BuddyMirrorPattern_getStripeTargetIDs(StripePattern* this);
+unsigned BuddyMirrorPattern_getMinNumTargets(StripePattern* this);
+unsigned BuddyMirrorPattern_getDefaultNumTargets(StripePattern* this);
 
 
 

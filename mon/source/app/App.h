@@ -86,24 +86,6 @@ class App : public AbstractApp
       void daemonize();
 
    public:
-      NodeStoreServers* getServerStoreFromType(NodeType nodeType)
-      {
-         switch (nodeType)
-         {
-            case NODETYPE_Meta:
-               return metaNodes.get();
-
-            case NODETYPE_Storage:
-               return storageNodes.get();
-
-            case NODETYPE_Mgmt:
-               return mgmtNodes.get();
-
-            default:
-               return nullptr;
-         }
-      }
-
       virtual CommonConfig const* getCommonConfig() const override
       {
          return cfg.get();

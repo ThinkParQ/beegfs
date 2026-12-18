@@ -9,6 +9,9 @@
                                                   * it, to prevent us from re-using the number */
 #define HARDLINKMSG_FLAG_HAS_EVENT           2 /* contains file event logging information */
 
+// client asks for the target directory's post-op stat data in the response (older metas ignore it)
+#define HARDLINKMSG_COMPAT_FLAG_POSTOPSTAT 1
+
 class HardlinkMsg : public MirroredMessageBase<HardlinkMsg>
 {
    friend class AbstractNetMessageFactory;

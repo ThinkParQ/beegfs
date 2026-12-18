@@ -35,7 +35,7 @@
 DirInode* MetaStore::referenceDir(const std::string& dirID, const bool isBuddyMirrored,
    const bool forceLoad)
 {
-   UniqueRWLock lock(rwlock, SafeRWLock_READ);
+   RWLockGuard lock(rwlock, SafeRWLock_READ);
    return referenceDirUnlocked(dirID, isBuddyMirrored, forceLoad);
 }
 
@@ -47,7 +47,7 @@ DirInode* MetaStore::referenceDirUnlocked(const std::string& dirID, bool isBuddy
 
 void MetaStore::releaseDir(const std::string& dirID)
 {
-   UniqueRWLock lock(rwlock, SafeRWLock_READ);
+   RWLockGuard lock(rwlock, SafeRWLock_READ);
    releaseDirUnlocked(dirID);
 }
 
@@ -178,7 +178,7 @@ MetaFileHandleRes MetaStore::referenceFileUnlocked(DirInode& subDir, EntryInfo* 
 MetaFileHandle MetaStore::referenceLoadedFile(const std::string& parentEntryID,
    bool parentIsBuddyMirrored, const std::string& entryID)
 {
-   UniqueRWLock lock(rwlock, SafeRWLock_READ);
+   RWLockGuard lock(rwlock, SafeRWLock_READ);
    return referenceLoadedFileUnlocked(parentEntryID, parentIsBuddyMirrored, entryID);
 }
 
@@ -246,7 +246,7 @@ MetaFileHandle MetaStore::referenceLoadedFileUnlocked(DirInode& subDir, const st
  */
 MetaFileHandleRes MetaStore::tryReferenceFileWriteLocked(EntryInfo* entryInfo, bool checkLockStore)
 {
-   UniqueRWLock lock(rwlock, SafeRWLock_WRITE);
+   RWLockGuard lock(rwlock, SafeRWLock_WRITE);
 
    if (!this->fileStore.isInStore(entryInfo->getEntryID()))
    {
@@ -275,7 +275,7 @@ MetaFileHandleRes MetaStore::tryReferenceFileWriteLocked(EntryInfo* entryInfo, b
 FhgfsOpsErr MetaStore::tryOpenFileWriteLocked(EntryInfo* entryInfo, unsigned accessFlags,
    bool bypassAccessCheck, MetaFileHandle& outInode)
 {
-   UniqueRWLock lock(rwlock, SafeRWLock_WRITE);
+   RWLockGuard lock(rwlock, SafeRWLock_WRITE);
 
    if (!this->fileStore.isInStore(entryInfo->getEntryID()))
    {
@@ -292,7 +292,7 @@ FhgfsOpsErr MetaStore::tryOpenFileWriteLocked(EntryInfo* entryInfo, unsigned acc
 
 bool MetaStore::releaseFile(const std::string& parentEntryID, MetaFileHandle& inode)
 {
-   UniqueRWLock lock(rwlock, SafeRWLock_READ);
+   RWLockGuard lock(rwlock, SafeRWLock_READ);
    return releaseFileUnlocked(parentEntryID, inode);
 }
 
@@ -304,8 +304,9 @@ bool MetaStore::releaseFile(const std::string& parentEntryID, MetaFileHandle& in
  */
 bool MetaStore::releaseFileUnlocked(const std::string& parentEntryID, MetaFileHandle& inode)
 {
-   bool releaseRes = fileStore.releaseFileInode(inode.get());
-   if (releaseRes)
+   /* the global store only holds non-inlined inodes, so this is usually a miss. check under
+      a read lock first instead of taking the write lock for nothing. */
+   if (this->fileStore.isInStore(inode->getEntryID()) && fileStore.releaseFileInode(inode.get()))
       return true;
 
    // Not in global map, now per directory and also try to load from disk.
@@ -319,7 +320,7 @@ bool MetaStore::releaseFileUnlocked(const std::string& parentEntryID, MetaFileHa
    UniqueRWLock subDirLock(subDir->rwlock, SafeRWLock_READ);
 
    inode->decParentRef();
-   releaseRes = subDir->fileStore.releaseFileInode(inode.get());
+   bool releaseRes = subDir->fileStore.releaseFileInode(inode.get());
 
    // this is the current lock and reference
    subDirLock.unlock();
@@ -347,8 +348,8 @@ bool MetaStore::releaseFileUnlocked(const std::string& parentEntryID, MetaFileHa
  */
 bool MetaStore::releaseFileUnlocked(DirInode& subDir, MetaFileHandle& inode)
 {
-   bool releaseRes = fileStore.releaseFileInode(inode.get());
-   if (releaseRes)
+   // usually a miss, see releaseFileUnlocked() above
+   if (this->fileStore.isInStore(inode->getEntryID()) && fileStore.releaseFileInode(inode.get()))
       return true;
 
    // Not in global map, now per directory.
@@ -591,7 +592,7 @@ void MetaStore::closeFile(EntryInfo* entryInfo, MetaFileHandle inode, unsigned a
    unsigned* outNumHardlinks, unsigned* outNumRefs, bool& outLastWriterClosed)
 {
    const char* logContext = "Close file";
-   UniqueRWLock lock(rwlock, SafeRWLock_READ);
+   RWLockGuard lock(rwlock, SafeRWLock_READ);
 
    // now release (and possible free (delete) the inode if not further referenced)
 
@@ -643,7 +644,7 @@ FhgfsOpsErr MetaStore::stat(EntryInfo* entryInfo, bool loadFromDisk, StatData& o
 {
    FhgfsOpsErr statRes = FhgfsOpsErr_PATHNOTEXISTS;
 
-   UniqueRWLock lock(rwlock, SafeRWLock_READ);
+   RWLockGuard lock(rwlock, SafeRWLock_READ);
 
    if (entryInfo->getEntryType() == DirEntryType_DIRECTORY)
    { // entry is a dir
@@ -685,7 +686,7 @@ FhgfsOpsErr MetaStore::stat(EntryInfo* entryInfo, bool loadFromDisk, StatData& o
 
 FhgfsOpsErr MetaStore::setAttr(EntryInfo* entryInfo, int validAttribs, SettableFileAttribs* attribs)
 {
-   UniqueRWLock lock(rwlock, SafeRWLock_READ);
+   RWLockGuard lock(rwlock, SafeRWLock_READ);
    return setAttrUnlocked(entryInfo, validAttribs, attribs);
 }
 
@@ -724,7 +725,7 @@ FhgfsOpsErr MetaStore::setAttrUnlocked(EntryInfo* entryInfo, int validAttribs,
 
 FhgfsOpsErr MetaStore::incDecLinkCount(EntryInfo* entryInfo, int value)
 {
-   UniqueRWLock lock(rwlock, SafeRWLock_WRITE);
+   RWLockGuard lock(rwlock, SafeRWLock_WRITE);
    return incDecLinkCountUnlocked(entryInfo, value);
 }
 
@@ -848,8 +849,8 @@ FhgfsOpsErr MetaStore::mkNewMetaFile(DirInode& dir, MkFileDetails* mkDetails,
    std::unique_ptr<StripePattern> stripePattern, RemoteStorageTarget* rstInfo,
    EntryInfo* outEntryInfo, FileInodeStoreData* outInodeData)
 {
-   UniqueRWLock metaLock(rwlock, SafeRWLock_READ);
-   UniqueRWLock dirLock(dir.rwlock, SafeRWLock_WRITE);
+   RWLockGuard metaLock(rwlock, SafeRWLock_READ);
+   RWLockGuard dirLock(dir.rwlock, SafeRWLock_WRITE);
 
    const char* logContext = "Make New Meta File";
    App* app = Program::getApp();
@@ -927,6 +928,14 @@ FhgfsOpsErr MetaStore::mkNewMetaFile(DirInode& dir, MkFileDetails* mkDetails,
    }
    else
    {
+      // ACL storage is disabled server-side, so no default ACL will ever be consulted for this
+      // file. Umask must still be applied here: the client no longer pre-masks mode (it can't
+      // know whether a default ACL applies), and the VFS defers umask handling to us whenever
+      // sysACLsEnabled=true (SB_POSIXACL).
+      // Symlinks are created via this same path with a fixed S_IFLNK|0777 mode and must stay
+      // umask-exempt, matching standard POSIX/Linux symlink semantics.
+      if (!S_ISLNK(mkDetails->mode))
+         mkDetails->mode &= ~mkDetails->umask;
       needsACL = false;
    }
 
@@ -1085,7 +1094,7 @@ FhgfsOpsErr MetaStore::makeDirInode(DirInode& inode, const CharVector& defaultAC
 
 FhgfsOpsErr MetaStore::removeDirInode(const std::string& entryID, bool isBuddyMirrored)
 {
-   UniqueRWLock lock(rwlock, SafeRWLock_READ);
+   RWLockGuard lock(rwlock, SafeRWLock_READ);
    return dirStore.removeDirInode(entryID, isBuddyMirrored);
 }
 
@@ -1096,7 +1105,7 @@ FhgfsOpsErr MetaStore::removeDirInode(const std::string& entryID, bool isBuddyMi
  */
 FhgfsOpsErr MetaStore::fsckUnlinkFileInode(const std::string& entryID, bool isBuddyMirrored)
 {
-   UniqueRWLock lock(rwlock, SafeRWLock_READ);
+   RWLockGuard lock(rwlock, SafeRWLock_READ);
 
    // generic code needs an entryInfo, but most values can be empty for non-inlined inodes
    NumNodeID ownerNodeID;
@@ -1152,7 +1161,7 @@ FhgfsOpsErr MetaStore::unlinkInodeUnlocked(EntryInfo* entryInfo, DirInode* subDi
  */
 FhgfsOpsErr MetaStore::unlinkInode(EntryInfo* entryInfo, std::unique_ptr<FileInode>* outInode)
 {
-   UniqueRWLock lock(rwlock, SafeRWLock_READ);
+   RWLockGuard lock(rwlock, SafeRWLock_READ);
    return unlinkInodeUnlocked(entryInfo, NULL, outInode);
 }
 
@@ -1202,7 +1211,6 @@ FhgfsOpsErr MetaStore::unlinkFileUnlocked(DirInode& subdir, const std::string& f
    // Notify InvalWatch watchers of the unlinked file's own entryID. 
    if (retVal == FhgfsOpsErr_SUCCESS || retVal == FhgfsOpsErr_INUSE)
       invalidate_target_by_entryid(outEntryInfo->getEntryID());
-
    return retVal;
 }
 
@@ -1618,7 +1626,7 @@ FhgfsOpsErr MetaStore::unlinkDentryAndInodeUnlocked(const std::string& fileName,
  */
 FhgfsOpsErr MetaStore::unlinkInodeLater(EntryInfo* entryInfo, bool wasInlined)
 {
-   UniqueRWLock lock(rwlock, SafeRWLock_WRITE);
+   RWLockGuard lock(rwlock, SafeRWLock_WRITE);
    return unlinkInodeLaterUnlocked(entryInfo, wasInlined);
 }
 
@@ -1910,7 +1918,7 @@ FhgfsOpsErr MetaStore::getAllEntryIDFilesIncremental(unsigned firstLevelhashDirN
       inodesPath, firstLevelhashDirNum, secondLevelhashDirNum);
 
 
-   UniqueRWLock lock(rwlock, SafeRWLock_READ);
+   RWLockGuard lock(rwlock, SafeRWLock_READ);
 
    DIR* dirHandle = opendir(path.c_str() );
    if(!dirHandle)
@@ -1954,7 +1962,7 @@ FhgfsOpsErr MetaStore::getAllEntryIDFilesIncremental(unsigned firstLevelhashDirN
 
 void MetaStore::getReferenceStats(size_t* numReferencedDirs, size_t* numReferencedFiles)
 {
-   UniqueRWLock lock(rwlock, SafeRWLock_READ);
+   RWLockGuard lock(rwlock, SafeRWLock_READ);
 
    *numReferencedDirs = dirStore.getSize();
    *numReferencedFiles = fileStore.getSize();
@@ -1962,7 +1970,7 @@ void MetaStore::getReferenceStats(size_t* numReferencedDirs, size_t* numReferenc
 
 void MetaStore::getCacheStats(size_t* numCachedDirs)
 {
-   UniqueRWLock lock(rwlock, SafeRWLock_READ);
+   RWLockGuard lock(rwlock, SafeRWLock_READ);
    *numCachedDirs = dirStore.getCacheSize();
 }
 
@@ -1973,7 +1981,7 @@ void MetaStore::getCacheStats(size_t* numCachedDirs)
  */
 bool MetaStore::cacheSweepAsync()
 {
-   UniqueRWLock lock(rwlock, SafeRWLock_READ);
+   RWLockGuard lock(rwlock, SafeRWLock_READ);
    return dirStore.cacheSweepAsync();
 }
 
@@ -1993,8 +2001,8 @@ FhgfsOpsErr MetaStore::insertDisposableFile(FileInode* inode)
       ? Program::getApp()->getBuddyMirrorDisposalDir()
       : Program::getApp()->getDisposalDir();
 
-   UniqueRWLock metaLock(this->rwlock, SafeRWLock_READ);
-   UniqueRWLock dirLock(disposalDir->rwlock, SafeRWLock_WRITE);
+   RWLockGuard metaLock(this->rwlock, SafeRWLock_READ);
+   RWLockGuard dirLock(disposalDir->rwlock, SafeRWLock_WRITE);
 
    const std::string& fileName = inode->getEntryID(); // ID is also the file name
    DirEntryType entryType = MetadataTk::posixFileTypeToDirEntryType(inode->getMode() );
@@ -2079,13 +2087,13 @@ FhgfsOpsErr MetaStore::linkInSameDir(DirInode& parentDir, EntryInfo* fromFileInf
 {
    const char* logContext = "link in same dir";
 
-   UniqueRWLock metaLock(rwlock, SafeRWLock_READ);
-   UniqueRWLock parentDirLock(parentDir.rwlock, SafeRWLock_WRITE);
+   RWLockGuard metaLock(rwlock, SafeRWLock_READ);
+   RWLockGuard parentDirLock(parentDir.rwlock, SafeRWLock_WRITE);
 
    auto [fromFileInode, retVal] = referenceFileUnlocked(parentDir, fromFileInfo);
    if (!fromFileInode)
    {
-      goto outUnlock;
+      return retVal;
    }
 
    if (!fromFileInode->getIsInlined() )
@@ -2126,9 +2134,6 @@ FhgfsOpsErr MetaStore::linkInSameDir(DirInode& parentDir, EntryInfo* fromFileInf
 outReleaseInode:
    releaseFileUnlocked(parentDir, fromFileInode);
 
-outUnlock:
-   parentDirLock.unlock();
-
    return retVal;
 }
 
@@ -2145,7 +2150,7 @@ outUnlock:
  */
 std::pair<FhgfsOpsErr, unsigned> MetaStore::makeNewHardlink(EntryInfo* fromFileInfo)
 {
-   UniqueRWLock metaLock(rwlock, SafeRWLock_WRITE);
+   RWLockGuard metaLock(rwlock, SafeRWLock_WRITE);
    FhgfsOpsErr retVal = FhgfsOpsErr_SUCCESS;
    unsigned updatedLinkCount = 0;
 
@@ -2220,7 +2225,7 @@ std::pair<FhgfsOpsErr, unsigned> MetaStore::makeNewHardlink(EntryInfo* fromFileI
  */
 FhgfsOpsErr MetaStore::verifyAndMoveFileInode(DirInode& parentDir, EntryInfo* fileInfo, FileInodeMode moveMode)
 {
-   UniqueRWLock metaLock(rwlock, SafeRWLock_WRITE);
+   RWLockGuard metaLock(rwlock, SafeRWLock_WRITE);
    return verifyAndMoveFileInodeUnlocked(parentDir, fileInfo, moveMode);
 }
 
@@ -2342,7 +2347,7 @@ FhgfsOpsErr MetaStore::verifyAndMoveFileInodeUnlocked(DirInode& parentDir, Entry
  */
 FhgfsOpsErr MetaStore::deinlineFileInode(DirInode& parentDir, EntryInfo* entryInfo, DirEntry& dentry, std::string const& dirEntryPath)
 {
-   UniqueRWLock dirLock(parentDir.rwlock, SafeRWLock_WRITE);
+   RWLockGuard dirLock(parentDir.rwlock, SafeRWLock_WRITE);
 
    auto [fileInode, referenceRes] = referenceFileUnlocked(parentDir, entryInfo);
    if (!fileInode)
@@ -2437,7 +2442,7 @@ FhgfsOpsErr MetaStore::reinlineFileInode(DirInode& parentDir, EntryInfo* entryIn
    if (!fileInode)
       return referenceRes;
 
-   UniqueRWLock dirLock(parentDir.rwlock, SafeRWLock_WRITE);
+   RWLockGuard dirLock(parentDir.rwlock, SafeRWLock_WRITE);
 
    // 1. set inode specific data in dentry object after updating inode feature flags
    fileInode->setIsInlined(true);
@@ -2488,7 +2493,7 @@ FhgfsOpsErr MetaStore::reinlineFileInode(DirInode& parentDir, EntryInfo* entryIn
  */
 FhgfsOpsErr MetaStore::checkAndRepairDupFileInode(DirInode& parentDir, EntryInfo* entryInfo)
 {
-   UniqueRWLock metaLock(rwlock, SafeRWLock_WRITE);
+   RWLockGuard metaLock(rwlock, SafeRWLock_WRITE);
    FhgfsOpsErr retVal = FhgfsOpsErr_SUCCESS;
 
    if (!parentDir.loadIfNotLoadedUnlocked())
@@ -2504,7 +2509,7 @@ FhgfsOpsErr MetaStore::checkAndRepairDupFileInode(DirInode& parentDir, EntryInfo
       return referenceRes;
    }
 
-   UniqueRWLock dirLock(parentDir.rwlock, SafeRWLock_WRITE);
+   RWLockGuard dirLock(parentDir.rwlock, SafeRWLock_WRITE);
 
    // now try to load nonInlined inode
    entryInfo->setInodeInlinedFlag(false);
@@ -2698,7 +2703,7 @@ FhgfsOpsErr MetaStore::unlinkRawMetadata(const Path& path)
 FhgfsOpsErr MetaStore::setFileState(EntryInfo* entryInfo, const FileState& state)
 {
    const char* logContext = "MetaStore (set file state)";
-   UniqueRWLock metaLock(rwlock, SafeRWLock_READ);
+   RWLockGuard metaLock(rwlock, SafeRWLock_READ);
 
 
    FileEvent fileEvent; //create and initialize FileEvent object

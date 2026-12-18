@@ -434,7 +434,7 @@ run_job check_struct_field_type \
    linux/fs.h
 
 run_job check_symbol \
-   "extern const struct xattr_handler posix_acl_default_xattr_handler;" \
+   "const struct xattr_handler posix_acl_default_xattr_handler;" \
    KERNEL_HAS_POSIX_ACL_DEFAULT_XATTR_HANDLER \
    linux/posix_acl_xattr.h
 

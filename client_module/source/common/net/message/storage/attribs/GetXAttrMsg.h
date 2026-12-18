@@ -12,7 +12,7 @@ static inline void GetXAttrMsg_initFromEntryInfoNameAndSize(GetXAttrMsg* this,
       const EntryInfo* entryInfo, const char* name, ssize_t size);
 
 // virtual functions
-extern void GetXAttrMsg_serializePayload(NetMessage* this, SerializeCtx* ctx);
+void GetXAttrMsg_serializePayload(NetMessage* this, SerializeCtx* ctx);
 
 
 struct GetXAttrMsg

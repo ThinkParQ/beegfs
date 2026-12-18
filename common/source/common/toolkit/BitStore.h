@@ -67,7 +67,7 @@ class BitStore
    private:
       uint32_t numBits; // max number of bits that this store can hold
       limb_type lowerBits; // used to avoid overhead of extra alloc for higherBits
-      boost::scoped_array<limb_type> higherBits; // array, which is alloc'ed only when needed
+      std::unique_ptr<limb_type[]> higherBits; // array, which is alloc'ed only when needed
 
       void freeHigherBits();
 

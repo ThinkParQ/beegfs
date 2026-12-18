@@ -13,7 +13,7 @@ typedef struct GetNodesRespMsg GetNodesRespMsg;
 static inline void GetNodesRespMsg_init(GetNodesRespMsg* this);
 
 // virtual functions
-extern bool GetNodesRespMsg_deserializePayload(NetMessage* this, DeserializeCtx* ctx);
+bool GetNodesRespMsg_deserializePayload(NetMessage* this, DeserializeCtx* ctx);
 
 // inliners
 static inline void GetNodesRespMsg_parseNodeList(App* app, GetNodesRespMsg* this,

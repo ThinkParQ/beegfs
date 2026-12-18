@@ -1,12 +1,12 @@
 #pragma once
 
-#include <common/net/message/SimpleIntMsg.h>
+#include <common/net/message/PostOpIntMsg.h>
 
-class RemoveXAttrRespMsg : public SimpleIntMsg
+class RemoveXAttrRespMsg : public PostOpIntMsg
 {
    public:
-      RemoveXAttrRespMsg(int result) : SimpleIntMsg(NETMSGTYPE_RemoveXAttrResp, result) {}
+      RemoveXAttrRespMsg(int result) : PostOpIntMsg(NETMSGTYPE_RemoveXAttrResp, result) {}
 
-      RemoveXAttrRespMsg() : SimpleIntMsg(NETMSGTYPE_RemoveXAttrResp) {}
+      RemoveXAttrRespMsg() : PostOpIntMsg(NETMSGTYPE_RemoveXAttrResp) {}
 };
 

@@ -39,72 +39,72 @@ struct DelayedRangeUnlockEntry;
 typedef struct DelayedRangeUnlockEntry DelayedRangeUnlockEntry;
 
 
-extern void InternodeSyncer_init(InternodeSyncer* this, App* app);
-extern InternodeSyncer* InternodeSyncer_construct(App* app);
-extern void InternodeSyncer_uninit(InternodeSyncer* this);
-extern void InternodeSyncer_destruct(InternodeSyncer* this);
+void InternodeSyncer_init(InternodeSyncer* this, App* app);
+InternodeSyncer* InternodeSyncer_construct(App* app);
+void InternodeSyncer_uninit(InternodeSyncer* this);
+void InternodeSyncer_destruct(InternodeSyncer* this);
 
-extern bool InternodeSyncer_waitForMgmtInit(InternodeSyncer* this, int timeoutMS);
+bool InternodeSyncer_waitForMgmtInit(InternodeSyncer* this, int timeoutMS);
 
-extern void InternodeSyncer_delayedCloseAdd(InternodeSyncer* this, const EntryInfo* entryInfo,
+void InternodeSyncer_delayedCloseAdd(InternodeSyncer* this, const EntryInfo* entryInfo,
    const RemotingIOInfo* ioInfo, struct FileEvent* event);
-extern void InternodeSyncer_delayedEntryUnlockAdd(InternodeSyncer* this,
+void InternodeSyncer_delayedEntryUnlockAdd(InternodeSyncer* this,
    const EntryInfo* entryInfo, const RemotingIOInfo* ioInfo, int64_t clientFD);
-extern void InternodeSyncer_delayedRangeUnlockAdd(InternodeSyncer* this,
+void InternodeSyncer_delayedRangeUnlockAdd(InternodeSyncer* this,
    const EntryInfo* entryInfo, const RemotingIOInfo* ioInfo, int ownerPID);
 
 
-extern void _InternodeSyncer_requestLoop(InternodeSyncer* this);
+void _InternodeSyncer_requestLoop(InternodeSyncer* this);
 
 
-extern void __InternodeSyncer_run(Thread* this);
+void __InternodeSyncer_run(Thread* this);
 
-extern void __InternodeSyncer_signalMgmtInitDone(InternodeSyncer* this);
-extern void __InternodeSyncer_mgmtInit(InternodeSyncer* this);
-extern bool __InternodeSyncer_downloadMgmtNode(InternodeSyncer* this);
+void __InternodeSyncer_signalMgmtInitDone(InternodeSyncer* this);
+void __InternodeSyncer_mgmtInit(InternodeSyncer* this);
+bool __InternodeSyncer_downloadMgmtNode(InternodeSyncer* this);
 
-extern bool __InternodeSyncer_registerNode(InternodeSyncer* this);
-extern bool __InternodeSyncer_sendRegisterNode(InternodeSyncer* this);
-extern bool __InternodeSyncer_unregisterNode(InternodeSyncer* this);
+bool __InternodeSyncer_registerNode(InternodeSyncer* this);
+bool __InternodeSyncer_sendRegisterNode(InternodeSyncer* this);
+bool __InternodeSyncer_unregisterNode(InternodeSyncer* this);
 
-extern void __InternodeSyncer_downloadAndSyncNodes(InternodeSyncer* this);
-extern void __InternodeSyncer_printSyncResults(InternodeSyncer* this, NodeType nodeType,
+void __InternodeSyncer_downloadAndSyncNodes(InternodeSyncer* this);
+void __InternodeSyncer_printSyncResults(InternodeSyncer* this, NodeType nodeType,
    NumNodeIDList* addedNodes, NumNodeIDList* removedNodes);
-extern void __InternodeSyncer_downloadAndSyncTargetMappings(InternodeSyncer* this);
+void __InternodeSyncer_downloadAndSyncTargetMappings(InternodeSyncer* this);
 
-extern void __InternodeSyncer_delayedCloseComm(InternodeSyncer* this);
-extern void __InternodeSyncer_delayedEntryUnlockComm(InternodeSyncer* this);
-extern void __InternodeSyncer_delayedRangeUnlockComm(InternodeSyncer* this);
+void __InternodeSyncer_delayedCloseComm(InternodeSyncer* this);
+void __InternodeSyncer_delayedEntryUnlockComm(InternodeSyncer* this);
+void __InternodeSyncer_delayedRangeUnlockComm(InternodeSyncer* this);
 
-extern void __InternodeSyncer_delayedClosePrepareRemoting(InternodeSyncer* this,
+void __InternodeSyncer_delayedClosePrepareRemoting(InternodeSyncer* this,
    DelayedCloseEntry* closeEntry, EntryInfo** outEntryInfo, RemotingIOInfo* outIOInfo);
-extern void __InternodeSyncer_delayedEntryUnlockPrepareRemoting(InternodeSyncer* this,
+void __InternodeSyncer_delayedEntryUnlockPrepareRemoting(InternodeSyncer* this,
    DelayedEntryUnlockEntry* closeEntry, EntryInfo** outEntryInfo, RemotingIOInfo* outIOInfo);
-extern void __InternodeSyncer_delayedRangeUnlockPrepareRemoting(InternodeSyncer* this,
+void __InternodeSyncer_delayedRangeUnlockPrepareRemoting(InternodeSyncer* this,
    DelayedRangeUnlockEntry* closeEntry, EntryInfo** outEntryInfo, RemotingIOInfo* outIOInfo);
 
-extern void __InternodeSyncer_delayedCloseFreeEntry(InternodeSyncer* this,
+void __InternodeSyncer_delayedCloseFreeEntry(InternodeSyncer* this,
    DelayedCloseEntry* closeEntry);
-extern void __InternodeSyncer_delayedEntryUnlockFreeEntry(InternodeSyncer* this,
+void __InternodeSyncer_delayedEntryUnlockFreeEntry(InternodeSyncer* this,
    DelayedEntryUnlockEntry* closeEntry);
-extern void __InternodeSyncer_delayedRangeUnlockFreeEntry(InternodeSyncer* this,
+void __InternodeSyncer_delayedRangeUnlockFreeEntry(InternodeSyncer* this,
    DelayedRangeUnlockEntry* closeEntry);
 
-extern void __InternodeSyncer_dropIdleConns(InternodeSyncer* this);
-extern unsigned __InternodeSyncer_dropIdleConnsByStore(InternodeSyncer* this, NodeStoreEx* nodes);
+void __InternodeSyncer_dropIdleConns(InternodeSyncer* this);
+unsigned __InternodeSyncer_dropIdleConnsByStore(InternodeSyncer* this, NodeStoreEx* nodes);
 
-extern void __InternodeSyncer_updateTargetStatesAndBuddyGroups(InternodeSyncer* this,
+void __InternodeSyncer_updateTargetStatesAndBuddyGroups(InternodeSyncer* this,
    NodeType nodeType);
-extern bool __InternodeSyncer_checkNetwork(InternodeSyncer* this);
+bool __InternodeSyncer_checkNetwork(InternodeSyncer* this);
 
 // getters & setters
 static inline void InternodeSyncer_setForceTargetStatesUpdate(InternodeSyncer* this);
 static inline bool InternodeSyncer_getAndResetForceTargetStatesUpdate(InternodeSyncer* this);
 static inline void InternodeSyncer_setForceNodesSync(InternodeSyncer* this);
 static inline bool InternodeSyncer_getAndResetForceNodesSync(InternodeSyncer* this);
-extern size_t InternodeSyncer_getDelayedCloseQueueSize(InternodeSyncer* this);
-extern size_t InternodeSyncer_getDelayedEntryUnlockQueueSize(InternodeSyncer* this);
-extern size_t InternodeSyncer_getDelayedRangeUnlockQueueSize(InternodeSyncer* this);
+size_t InternodeSyncer_getDelayedCloseQueueSize(InternodeSyncer* this);
+size_t InternodeSyncer_getDelayedEntryUnlockQueueSize(InternodeSyncer* this);
+size_t InternodeSyncer_getDelayedRangeUnlockQueueSize(InternodeSyncer* this);
 
 
 struct DelayedCloseEntry

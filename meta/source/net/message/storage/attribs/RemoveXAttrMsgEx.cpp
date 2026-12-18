@@ -1,5 +1,6 @@
 #include <program/Program.h>
 #include <common/net/message/storage/attribs/RemoveXAttrRespMsg.h>
+#include <net/msghelpers/MsgHelperStat.h>
 #include <net/msghelpers/MsgHelperXAttr.h>
 #include <session/EntryLock.h>
 #include "RemoveXAttrMsgEx.h"
@@ -54,7 +55,7 @@ std::unique_ptr<MirroredMessageResponseState> RemoveXAttrMsgEx::executeLocally(R
    {
       LOG(GENERAL, ERR, "Received a RemoveXAttrMsg, "
                         "but client-side extended attributes are disabled in config.");
-      return boost::make_unique<ResponseState>(FhgfsOpsErr_NOTSUPP);
+      return std::make_unique<ResponseState>(FhgfsOpsErr_NOTSUPP);
    }
 
    auto rmRes = MsgHelperXAttr::removexattr(getEntryInfo(), getName());
@@ -84,7 +85,18 @@ std::unique_ptr<MirroredMessageResponseState> RemoveXAttrMsgEx::executeLocally(R
       }
    }
 
-   return boost::make_unique<ResponseState>(rmRes);
+   auto response = std::make_unique<ResponseState>(rmRes);
+   CacheObjectMetadata cacheMeta;
+   StatData statData;
+
+   // post-op attributes so the client doesn't refetch
+   if (!isSecondary && rmRes == FhgfsOpsErr_SUCCESS
+         && isMsgHeaderCompatFeatureFlagSet(REMOVEXATTRMSG_COMPAT_FLAG_POSTOPSTAT)
+         && MsgHelperStat::postOpStat(ctx, getEntryInfo(), getMsgHeaderUserID(), cacheMeta,
+            statData) )
+      response->setPostOpStat(cacheMeta, statData);
+
+   return response;
 }
 
 void RemoveXAttrMsgEx::forwardToSecondary(ResponseContext& ctx)

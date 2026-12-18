@@ -87,6 +87,7 @@ class App : public AbstractApp
       NetFilter netFilter; // empty filter means "all nets allowed"
       NetFilter tcpOnlyFilter; // for IPs that allow only plain TCP (no RDMA etc)
       std::shared_ptr<Node> localNode;
+      std::string beegfsUUID; // UUID of this BeeGFS instance, assigned by the mgmtd
 
       NodeStoreServers* mgmtNodes;
       NodeStoreServers* metaNodes; // needed for backward communication introduced with GAM integration
@@ -137,9 +138,6 @@ class App : public AbstractApp
 
       std::unique_ptr<StoragePoolStore> storagePoolStore;
 
-      void* dlOpenHandleLibZfs;  // handle of the libzfs from dlopen
-      bool libZfsErrorReported;
-
       void runNormal();
 
       void streamListenersInit();
@@ -160,6 +158,7 @@ class App : public AbstractApp
       void initLocalNodeIDs(NumNodeID& outLocalNodeNumID);
       void initLocalNode(NumNodeID localNodeNumID);
       void initLocalNodeNumIDFile(NumNodeID localNodeNumID) ;
+      void checkAndStoreBeegfsUUID();
       void preinitStorage();
       void checkTargetsUUIDs();
       void initStorage();
@@ -170,8 +169,8 @@ class App : public AbstractApp
       void joinComponents();
 
       bool waitForMgmtNode();
-      bool preregisterNode(NumNodeID& outLocalNodeNumID);
-      boost::optional<std::map<uint16_t, std::unique_ptr<StorageTarget>>> preregisterTargets(
+      bool preregisterNode(NumNodeID& localNodeNumID);
+      std::optional<std::map<uint16_t, std::unique_ptr<StorageTarget>>> preregisterTargets(
             const NumNodeID localNodeNumID);
       bool preregisterTarget(Node& mgmtNode, std::string targetID, uint16_t targetNumID,
          uint16_t* outNewTargetNumID);
@@ -189,9 +188,6 @@ class App : public AbstractApp
       bool restoreSessions();
       bool storeSessions();
       bool deleteSessionFiles();
-
-      bool openLibZfs();
-      bool closeLibZfs();
 
 
    public:
@@ -244,6 +240,11 @@ class App : public AbstractApp
       Node& getLocalNode() const
       {
          return *localNode;
+      }
+
+      const std::string& getBeegfsUUID() const
+      {
+         return beegfsUUID;
       }
 
       NodeStoreServers* getMgmtNodes() const
@@ -407,39 +408,6 @@ class App : public AbstractApp
       StoragePoolStore* getStoragePoolStore() const
       {
          return storagePoolStore.get();
-      }
-
-      void setLibZfsErrorReported(bool isReported)
-      {
-         libZfsErrorReported = isReported;
-      }
-
-      void* getDlOpenHandleLibZfs()
-      {
-         if(dlOpenHandleLibZfs)
-            return dlOpenHandleLibZfs;
-         else
-         if(cfg->getQuotaDisableZfsSupport() )
-         {
-            if(!libZfsErrorReported)
-            {
-               LOG(QUOTA, ERR,  "Quota support for ZFS is disabled.");
-               libZfsErrorReported = true;
-            }
-         }
-         else
-         if(!libZfsErrorReported)
-            openLibZfs();
-
-         return dlOpenHandleLibZfs;
-      }
-
-      bool isDlOpenHandleLibZfsValid()
-      {
-         if(dlOpenHandleLibZfs)
-            return true;
-
-         return false;
       }
 
       void findAllowedInterfaces(NicAddressList& outList) const;

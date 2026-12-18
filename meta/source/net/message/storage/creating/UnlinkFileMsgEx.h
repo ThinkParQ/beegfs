@@ -9,7 +9,7 @@ class UnlinkFileMsgEx : public MirroredMessage<UnlinkFileMsg,
    std::tuple<HashDirLock, FileIDLock, ParentNameLock, FileIDLock>>
 {
    public:
-      typedef ErrorCodeResponseState<UnlinkFileRespMsg, NETMSGTYPE_UnlinkFile> ResponseState;
+      typedef PostOpResponseState<UnlinkFileRespMsg, NETMSGTYPE_UnlinkFile> ResponseState;
 
       virtual bool processIncoming(ResponseContext& ctx) override;
 

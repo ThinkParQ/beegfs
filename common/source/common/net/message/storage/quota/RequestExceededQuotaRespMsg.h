@@ -6,11 +6,6 @@
 #include <common/Common.h>
 
 
-#define REQUESTEXCEEDEDQUOTARESPMSG_MAX_SIZE_FOR_QUOTA_DATA    (\
-   SETEXCEEDEDQUOTAMSG_MAX_SIZE_FOR_QUOTA_DATA)
-#define REQUESTEXCEEDEDQUOTARESPMSG_MAX_ID_COUNT               (SETEXCEEDEDQUOTAMSG_MAX_ID_COUNT)
-
-
 class RequestExceededQuotaRespMsg: public SetExceededQuotaMsg
 {
    public:

@@ -157,47 +157,6 @@ std::pair<PacketReadErrorCode, packet> read_packet_from_raw(void * data, size_t 
    return { PacketReadErrorCode::Success, res };
 }
 
-static std::vector<char> read_serialized_data(int fd)
-{
-   packet res;
-   std::vector<char> buf(65536);
-
-   const auto bytesRead = recv(fd, buf.data(), buf.capacity(), 0);
-
-   const auto headerSize =   sizeof(packet::formatVersion);
-
-   if (bytesRead < headerSize)
-   {
-      buf.clear();
-      return buf;
-   }
-
-   buf.resize(bytesRead); //resize it to actual bytes read
-
-   Reader reader(buf.data(), bytesRead);
-
-   reader >> res.formatVersion;
-
-   if (res.formatVersion != BEEGFS_EVENTLOG_FORMAT_VERSION)
-   {
-      buf.clear();
-      return buf;
-   }
-
-   reader >> res.eventFlags
-          >> res.linkCount
-          >> res.type
-          >> res.entryId
-          >> res.parentEntryId
-          >> res.path
-          >> res.targetPath
-          >> res.targetParentId
-          >> res.msgUserId
-          >> res.timestamp;
-
-   return buf;
-}
-
 std::pair<PacketReadErrorCode, packet> FileEventReceiver::read()
 {
    if (! receive_event(receiver))

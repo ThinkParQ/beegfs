@@ -80,5 +80,5 @@ class FsckModificationEvent
 };
 
 template<>
-struct ListSerializationHasLength<FsckModificationEvent> : boost::false_type {};
+struct ListSerializationHasLength<FsckModificationEvent> : std::false_type {};
 

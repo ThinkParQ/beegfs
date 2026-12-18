@@ -6,8 +6,6 @@
 #include <database/Union.h>
 #include <database/VectorSource.h>
 
-#include <boost/static_assert.hpp>
-
 #include <gtest/gtest.h>
 
 template<typename Obj, size_t Size>
@@ -21,11 +19,11 @@ static VectorSource<Obj> vectorSource(const Obj (&data)[Size])
 template<typename Source, typename Data, size_t Size, typename EqFn>
 static void expect(const Source& source, const Data (&data)[Size], EqFn eqFn)
 {
-   BOOST_STATIC_ASSERT(Size > 2);
+   static_assert(Size > 2);
 
    for(size_t markPos = 0; markPos < Size; markPos++)
    {
-      boost::shared_ptr<typename Source::MarkerType> mark;
+      std::shared_ptr<typename Source::MarkerType> mark;
       Source current = source;
 
       for(size_t i = 0; i < Size; i++)
@@ -33,7 +31,7 @@ static void expect(const Source& source, const Data (&data)[Size], EqFn eqFn)
          ASSERT_TRUE(current.step());
 
          if(i == markPos)
-            mark = boost::make_shared<typename Source::MarkerType>(current.mark() );
+            mark = std::make_shared<typename Source::MarkerType>(current.mark() );
 
          ASSERT_TRUE(eqFn(*current.get(), data[i]));
       }

@@ -22,7 +22,7 @@ BuddyResyncJob::BuddyResyncJob() :
    state(BuddyResyncJobState_NOTSTARTED),
    startTime(0), endTime(0),
    syncCandidates(Program::getApp()->getConfig()->getTuneResyncQueueLimit()),
-   gatherSlave(boost::make_unique<BuddyResyncerGatherSlave>(&syncCandidates))
+   gatherSlave(std::make_unique<BuddyResyncerGatherSlave>(&syncCandidates))
 {
    App* app = Program::getApp();
    Config* cfg = app->getConfig();
@@ -33,10 +33,10 @@ BuddyResyncJob::BuddyResyncJob() :
 
    for (size_t i = 0; i < numSyncSlaves; i++)
       bulkSyncSlaves.emplace_back(
-            boost::make_unique<BuddyResyncerBulkSyncSlave>(*this, &syncCandidates, i, buddyNodeID));
+            std::make_unique<BuddyResyncerBulkSyncSlave>(*this, &syncCandidates, i, buddyNodeID));
 
-   sessionStoreResyncer = boost::make_unique<SessionStoreResyncer>(buddyNodeID);
-   modSyncSlave = boost::make_unique<BuddyResyncerModSyncSlave>(*this, &syncCandidates, 1, buddyNodeID);
+   sessionStoreResyncer = std::make_unique<SessionStoreResyncer>(buddyNodeID);
+   modSyncSlave = std::make_unique<BuddyResyncerModSyncSlave>(*this, &syncCandidates, 1, buddyNodeID);
 }
 
 BuddyResyncJob::~BuddyResyncJob() = default;
@@ -275,7 +275,7 @@ void BuddyResyncJob::stopAllWorkersOn(Barrier& barrier)
    {
       Worker* worker = *workerIt;
       PersonalWorkQueue* personalQ = worker->getPersonalWorkQueue();
-      MultiWorkQueue* workQueue = worker->getWorkQueue();
+      AbstractWorkQueue* workQueue = worker->getWorkQueue();
       workQueue->addPersonalWork(new BarrierWork(&barrier), personalQ);
    }
 

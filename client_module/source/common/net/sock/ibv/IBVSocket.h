@@ -53,41 +53,41 @@ enum IBVSocketKeyType
 typedef enum IBVSocketKeyType IBVSocketKeyType;
 
 // construction/destruction
-extern __must_check bool IBVSocket_init(IBVSocket* _this, int domain, struct in6_addr srcIpAddr, NicAddressStats* nicStats);
-extern void IBVSocket_uninit(IBVSocket* _this);
+__must_check bool IBVSocket_init(IBVSocket* _this, int domain, struct in6_addr srcIpAddr, NicAddressStats* nicStats);
+void IBVSocket_uninit(IBVSocket* _this);
 
 // static
-extern bool IBVSocket_rdmaDevicesExist(void);
+bool IBVSocket_rdmaDevicesExist(void);
 
 // methods
-extern bool IBVSocket_connectByIP(IBVSocket* _this, struct in6_addr ipaddress,
+bool IBVSocket_connectByIP(IBVSocket* _this, struct in6_addr ipaddress,
    unsigned short port, IBVCommConfig* commCfg);
-extern bool IBVSocket_bindToAddr(IBVSocket* _this, struct in6_addr ipAddr,
+bool IBVSocket_bindToAddr(IBVSocket* _this, struct in6_addr ipAddr,
    unsigned short port);
-extern bool IBVSocket_listen(IBVSocket* _this);
-extern bool IBVSocket_shutdown(IBVSocket* _this);
+bool IBVSocket_listen(IBVSocket* _this);
+bool IBVSocket_shutdown(IBVSocket* _this);
 
-extern ssize_t IBVSocket_recvT(IBVSocket* _this, struct iov_iter* iter, int flags,
+ssize_t IBVSocket_recvT(IBVSocket* _this, struct iov_iter* iter, int flags,
    int timeoutMS);
-extern ssize_t IBVSocket_send(IBVSocket* _this, struct iov_iter* iter, int flags);
+ssize_t IBVSocket_send(IBVSocket* _this, struct iov_iter* iter, int flags);
 
-extern int IBVSocket_checkConnection(IBVSocket* _this);
+int IBVSocket_checkConnection(IBVSocket* _this);
 
-extern unsigned long IBVSocket_poll(IBVSocket* _this, short events, bool finishPoll);
+unsigned long IBVSocket_poll(IBVSocket* _this, short events, bool finishPoll);
 
 // getters & setters
-extern void IBVSocket_setTimeouts(IBVSocket* _this, int connectMS,
+void IBVSocket_setTimeouts(IBVSocket* _this, int connectMS,
    int completionMS, int flowSendMS, int flowRecvMS, int pollMS);
-extern void IBVSocket_setTypeOfService(IBVSocket* _this, int typeOfService);
-extern void IBVSocket_setConnectionFailureStatus(IBVSocket* _this, unsigned value);
+void IBVSocket_setTypeOfService(IBVSocket* _this, int typeOfService);
+void IBVSocket_setConnectionFailureStatus(IBVSocket* _this, unsigned value);
 
 // Only access members of NicAddressStats when the owner NodeConnPool mutex is held.
 // OK to access "nic" without holding mutex.
-extern NicAddressStats* IBVSocket_getNicStats(IBVSocket* _this);
+NicAddressStats* IBVSocket_getNicStats(IBVSocket* _this);
 
-extern unsigned IBVSocket_getRkey(IBVSocket* _this);
-extern struct ib_device* IBVSocket_getDevice(IBVSocket* _this);
-extern int IBVSocket_registerMr(IBVSocket* _this, struct ib_mr* mr, int access);
+unsigned IBVSocket_getRkey(IBVSocket* _this);
+struct ib_device* IBVSocket_getDevice(IBVSocket* _this);
+int IBVSocket_registerMr(IBVSocket* _this, struct ib_mr* mr, int access);
 
 struct IBVTimeoutConfig
 {
@@ -124,49 +124,49 @@ enum IBVSocketConnState;
 typedef enum IBVSocketConnState IBVSocketConnState_t;
 
 
-extern bool __IBVSocket_createNewID(IBVSocket* _this);
-extern bool __IBVSocket_createCommContext(IBVSocket* _this, struct rdma_cm_id* cm_id,
+bool __IBVSocket_createNewID(IBVSocket* _this);
+bool __IBVSocket_createCommContext(IBVSocket* _this, struct rdma_cm_id* cm_id,
    IBVCommConfig* commCfg, IBVCommContext** outCommContext);
-extern void __IBVSocket_cleanupCommContext(struct rdma_cm_id* cm_id, IBVCommContext* commContext);
+void __IBVSocket_cleanupCommContext(struct rdma_cm_id* cm_id, IBVCommContext* commContext);
 
-extern bool __IBVSocket_initCommDest(IBVCommContext* commContext, IBVCommDest* outDest);
-extern bool __IBVSocket_parseCommDest(const void* buf, size_t bufLen, IBVCommDest** outDest);
+bool __IBVSocket_initCommDest(IBVCommContext* commContext, IBVCommDest* outDest);
+bool __IBVSocket_parseCommDest(const void* buf, size_t bufLen, IBVCommDest** outDest);
 
-extern int __IBVSocket_receiveCheck(IBVSocket* _this, int timeoutMS);
-extern int __IBVSocket_nonblockingSendCheck(IBVSocket* _this);
+int __IBVSocket_receiveCheck(IBVSocket* _this, int timeoutMS);
+int __IBVSocket_nonblockingSendCheck(IBVSocket* _this);
 
-extern int __IBVSocket_postRecv(IBVSocket* _this, IBVCommContext* commContext, size_t bufIndex);
-extern int __IBVSocket_postSend(IBVSocket* _this, size_t bufIndex);
-extern int __IBVSocket_recvWC(IBVSocket* _this, int timeoutMS, struct ib_wc* outWC);
+int __IBVSocket_postRecv(IBVSocket* _this, IBVCommContext* commContext, size_t bufIndex);
+int __IBVSocket_postSend(IBVSocket* _this, size_t bufIndex);
+int __IBVSocket_recvWC(IBVSocket* _this, int timeoutMS, struct ib_wc* outWC);
 
-extern int __IBVSocket_flowControlOnRecv(IBVSocket* _this, int timeoutMS);
-extern void __IBVSocket_flowControlOnSendUpdateCounters(IBVSocket* _this);
-extern int __IBVSocket_flowControlOnSendWait(IBVSocket* _this, int timeoutMS);
+int __IBVSocket_flowControlOnRecv(IBVSocket* _this, int timeoutMS);
+void __IBVSocket_flowControlOnSendUpdateCounters(IBVSocket* _this);
+int __IBVSocket_flowControlOnSendWait(IBVSocket* _this, int timeoutMS);
 
-extern int __IBVSocket_waitForRecvCompletionEvent(IBVSocket* _this, int timeoutMS,
+int __IBVSocket_waitForRecvCompletionEvent(IBVSocket* _this, int timeoutMS,
    struct ib_wc* outWC);
-extern int __IBVSocket_waitForSendCompletionEvent(IBVSocket* _this, int oldSendCount,
+int __IBVSocket_waitForSendCompletionEvent(IBVSocket* _this, int oldSendCount,
    int timeoutMS);
-extern int __IBVSocket_waitForTotalSendCompletion(IBVSocket* _this,
+int __IBVSocket_waitForTotalSendCompletion(IBVSocket* _this,
    unsigned* numSendElements, unsigned* numWriteElements, unsigned* numReadElements, int timeoutMS);
 
-extern ssize_t __IBVSocket_recvContinueIncomplete(IBVSocket* _this, struct iov_iter* iter);
+ssize_t __IBVSocket_recvContinueIncomplete(IBVSocket* _this, struct iov_iter* iter);
 
-extern int __IBVSocket_cmaHandler(struct rdma_cm_id* cm_id, struct rdma_cm_event* event);
-extern void __IBVSocket_cqSendEventHandler(struct ib_event* event, void* data);
-extern void __IBVSocket_sendCompletionHandler(struct ib_cq* cq, void* cq_context);
-extern void __IBVSocket_cqRecvEventHandler(struct ib_event* event, void* data);
-extern void __IBVSocket_recvCompletionHandler(struct ib_cq* cq, void* cq_context);
-extern void __IBVSocket_qpEventHandler(struct ib_event* event, void* data);
-extern int __IBVSocket_routeResolvedHandler(IBVSocket* _this, struct rdma_cm_id* cm_id,
+int __IBVSocket_cmaHandler(struct rdma_cm_id* cm_id, struct rdma_cm_event* event);
+void __IBVSocket_cqSendEventHandler(struct ib_event* event, void* data);
+void __IBVSocket_sendCompletionHandler(struct ib_cq* cq, void* cq_context);
+void __IBVSocket_cqRecvEventHandler(struct ib_event* event, void* data);
+void __IBVSocket_recvCompletionHandler(struct ib_cq* cq, void* cq_context);
+void __IBVSocket_qpEventHandler(struct ib_event* event, void* data);
+int __IBVSocket_routeResolvedHandler(IBVSocket* _this, struct rdma_cm_id* cm_id,
    IBVCommConfig* commCfg, IBVCommContext** outCommContext);
-extern int __IBVSocket_connectedHandler(IBVSocket* _this, struct rdma_cm_event *event);
+int __IBVSocket_connectedHandler(IBVSocket* _this, struct rdma_cm_event *event);
 
-extern struct ib_cq* __IBVSocket_createCompletionQueue(struct ib_device* device,
+struct ib_cq* __IBVSocket_createCompletionQueue(struct ib_device* device,
             ib_comp_handler comp_handler, void (*event_handler)(struct ib_event *, void *),
             void* cq_context, int cqe);
 
-extern const char* __IBVSocket_wcStatusStr(int wcStatusCode);
+const char* __IBVSocket_wcStatusStr(int wcStatusCode);
 
 
 enum IBVSocketConnState
@@ -200,7 +200,6 @@ struct IBVCommContext
 {
    struct ib_pd*             pd; // protection domain
    struct ib_mr*             dmaMR; // system DMA MR. Not supported on all platforms.
-   atomic_t                  recvCompEventCount; // incremented on incoming event notification
    wait_queue_head_t         recvCompWaitQ; // for recvCompEvents
    wait_queue_t              recvWait;
    bool                      recvWaitInitialized; // true if init_wait was called for the thread

@@ -110,7 +110,7 @@ FhgfsOpsErr storeTmpAndMove(const std::string& filename, const void* contents, s
  */
 FhgfsOpsErr storeTmpAndMove(const std::string& filename, const std::vector<char>& contents)
 {
-   return storeTmpAndMove(filename, &contents[0], contents.size());
+   return storeTmpAndMove(filename, contents.data(), contents.size());
 }
 
 /**

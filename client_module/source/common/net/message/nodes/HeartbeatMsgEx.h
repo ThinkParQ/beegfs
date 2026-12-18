@@ -14,9 +14,9 @@ static inline void HeartbeatMsgEx_initFromNodeData(HeartbeatMsgEx* this,
 
 
 // virtual functions
-extern void HeartbeatMsgEx_serializePayload(NetMessage* this, SerializeCtx* ctx);
-extern bool HeartbeatMsgEx_deserializePayload(NetMessage* this, DeserializeCtx* ctx);
-extern bool __HeartbeatMsgEx_processIncoming(NetMessage* this, struct App* app,
+void HeartbeatMsgEx_serializePayload(NetMessage* this, SerializeCtx* ctx);
+bool HeartbeatMsgEx_deserializePayload(NetMessage* this, DeserializeCtx* ctx);
+bool __HeartbeatMsgEx_processIncoming(NetMessage* this, struct App* app,
    struct sockaddr_in6* fromAddr, struct Socket* sock, char* respBuf, size_t bufLen);
 
 // inliners

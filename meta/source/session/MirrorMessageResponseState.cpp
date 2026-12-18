@@ -43,7 +43,7 @@ std::unique_ptr<MirroredMessageResponseState> MirroredMessageResponseState::dese
       return {};
 
 #define HANDLE_TAG(value, type) \
-   case value: return boost::make_unique<type::ResponseState>(des);
+   case value: return std::make_unique<type::ResponseState>(des);
 
    switch (tag)
    {

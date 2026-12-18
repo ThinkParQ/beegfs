@@ -1,7 +1,7 @@
 #ifndef SETATTRRESPMSG_H_
 #define SETATTRRESPMSG_H_
 
-#include <common/net/message/SimpleIntMsg.h>
+#include <common/net/message/PostOpIntMsg.h>
 
 
 struct SetAttrRespMsg;
@@ -14,18 +14,18 @@ static inline int SetAttrRespMsg_getValue(SetAttrRespMsg* this);
 
 struct SetAttrRespMsg
 {
-   SimpleIntMsg simpleIntMsg;
+   PostOpIntMsg postOpIntMsg;
 };
 
 
 void SetAttrRespMsg_init(SetAttrRespMsg* this)
 {
-   SimpleIntMsg_init( (SimpleIntMsg*)this, NETMSGTYPE_SetAttrResp);
+   PostOpIntMsg_init( (PostOpIntMsg*)this, NETMSGTYPE_SetAttrResp);
 }
 
 int SetAttrRespMsg_getValue(SetAttrRespMsg* this)
 {
-   return SimpleIntMsg_getValue( (SimpleIntMsg*)this);
+   return PostOpIntMsg_getValue( (PostOpIntMsg*)this);
 }
 
 #endif /*SETATTRRESPMSG_H_*/

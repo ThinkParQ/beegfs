@@ -25,19 +25,19 @@
 
 
 #ifndef KERNEL_HAS_MEMDUP_USER
-   extern void *memdup_user(const void __user *src, size_t len);
+void *memdup_user(const void __user *src, size_t len);
 #endif
 
 #ifndef KERNEL_HAS_D_MAKE_ROOT
-   extern struct dentry *d_make_root(struct inode *root_inode);
+struct dentry *d_make_root(struct inode *root_inode);
 #endif
 
 #if defined(KERNEL_HAS_SB_BDI) && !defined(KERNEL_HAS_BDI_SETUP_AND_REGISTER)
-   extern int bdi_setup_and_register(struct backing_dev_info *bdi, char *name, unsigned int cap);
+int bdi_setup_and_register(struct backing_dev_info *bdi, char *name, unsigned int cap);
 #endif
 
 #ifndef KERNEL_HAS_HAVE_SUBMOUNTS
-extern int have_submounts(struct dentry *parent);
+int have_submounts(struct dentry *parent);
 #endif
 
 /*
@@ -92,7 +92,7 @@ static inline int os_inode_permission(struct file *file, struct inode *inode, in
 }
 
 #ifndef KERNEL_HAS_D_MATERIALISE_UNIQUE
-extern struct dentry* d_materialise_unique(struct dentry *dentry, struct inode *inode);
+struct dentry* d_materialise_unique(struct dentry *dentry, struct inode *inode);
 #endif
 
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(2,6,32)
@@ -234,7 +234,7 @@ static inline void page_endio(struct page *page, int rw, int err)
 #ifndef KERNEL_HAS_GENERIC_WRITE_CHECKS_ITER
 # define os_generic_write_checks generic_write_checks
 #else
-extern int os_generic_write_checks(struct file* filp, loff_t* offset, size_t* size, int isblk);
+int os_generic_write_checks(struct file* filp, loff_t* offset, size_t* size, int isblk);
 #endif
 
 #ifndef rb_entry_safe
@@ -251,8 +251,8 @@ extern int os_generic_write_checks(struct file* filp, loff_t* offset, size_t* si
          typeof(*pos), field); 1; }); \
       pos = n)
 
-extern struct rb_node *rb_first_postorder(const struct rb_root *);
-extern struct rb_node *rb_next_postorder(const struct rb_node *);
+struct rb_node *rb_first_postorder(const struct rb_root *);
+struct rb_node *rb_next_postorder(const struct rb_node *);
 #endif
 
 #ifndef KERNEL_HAS_CURRENT_UMASK

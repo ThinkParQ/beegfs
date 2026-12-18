@@ -539,7 +539,9 @@ int FhgfsOps_openReferenceHandle(App* app, struct inode* inode, struct file* fil
 
    if(openRes != FhgfsOpsErr_SUCCESS)
    { // error
-      retVal = FhgfsOpsErr_toSysErr(openRes);
+      // the entryID we cached is gone; ESTALE makes the vfs redo the lookup with LOOKUP_REVAL,
+      retVal = (openRes == FhgfsOpsErr_PATHNOTEXISTS)
+         ? -ESTALE : FhgfsOpsErr_toSysErr(openRes);
    }
    else
    { // success => file is open (=> handle open flags)
@@ -1152,15 +1154,18 @@ static ssize_t write_common(struct file *file, struct iov_iter *from, size_t siz
          goto unlockappend_and_exit;
       }
 
-      FhgfsInode_entryInfoReadLock(fhgfsInode); // LOCK EntryInfo
+      {
+         FhgfsInode_entryInfoReadLock(fhgfsInode); // LOCK EntryInfo
 
-      /* note on stat here: we could pass -1 to _writeCached and remove the stat here, but the
-         disadvantage would be that we don't have the correct file offset for i_size then, so we
-         leave the stat here for now. */
+         /* note on stat here: we could pass -1 to _writeCached and remove the stat here, but the
+            disadvantage would be that we don't have the correct file offset for i_size then, so we
+            leave the stat here for now. */
 
-      statRes = FhgfsOpsRemoting_statDirect(app, FhgfsInode_getEntryInfo(fhgfsInode), &fhgfsStat);
+         statRes = FhgfsOpsRemoting_statAndGetParentInfo(app,
+            FhgfsInode_getEntryInfo(fhgfsInode), &fhgfsStat, NULL, NULL, NULL);
 
-      FhgfsInode_entryInfoReadUnlock(fhgfsInode); // UNLOCK EntryInfo
+         FhgfsInode_entryInfoReadUnlock(fhgfsInode); // UNLOCK EntryInfo
+      }
 
       if(unlikely(statRes != FhgfsOpsErr_SUCCESS) )
       { // remote stat error
@@ -1194,7 +1199,10 @@ static ssize_t write_common(struct file *file, struct iov_iter *from, size_t siz
       // check current file size and update if necessary (also important for sparse read heuristic)
       spin_lock(&inode->i_lock);
       if(inode->i_size < newMinFileSize)
+      {
          i_size_write(inode, newMinFileSize);
+         FhgfsInode_setLastWriteBackOrIsizeWriteTime(fhgfsInode);
+      }
       spin_unlock(&inode->i_lock);
    }
 

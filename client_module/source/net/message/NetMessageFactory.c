@@ -23,7 +23,8 @@
 #include <common/net/message/storage/creating/UnlinkFileRespMsg.h>
 #include <common/net/message/storage/listing/ListDirFromOffsetRespMsg.h>
 #include <common/net/message/storage/attribs/ListXAttrRespMsg.h>
-#include <common/net/message/storage/attribs/ReadInvalidationsRespMsg.h>
+#include <common/net/message/channel/ReadChannelRespMsg.h>
+#include <common/net/message/channel/WriteChannelRespMsg.h>
 #include <common/net/message/storage/attribs/GetXAttrRespMsg.h>
 #include <common/net/message/storage/attribs/RemoveXAttrRespMsg.h>
 #include <common/net/message/storage/attribs/SetXAttrRespMsg.h>
@@ -195,7 +196,8 @@ NetMessage* NetMessageFactory_createFromMsgType(unsigned short msgType)
       HANDLE(StatStoragePathResp, StatStoragePathRespMsg);
       HANDLE(TruncFileResp, TruncFileRespMsg);
       HANDLE(ListXAttrResp, ListXAttrRespMsg);
-      HANDLE(ReadInvalidationsResp, ReadInvalidationsRespMsg);
+      HANDLE(ReadChannelResp, ReadChannelRespMsg);
+      HANDLE(WriteChannelResp, WriteChannelRespMsg);
       HANDLE(GetXAttrResp, GetXAttrRespMsg);
       HANDLE(RemoveXAttrResp, RemoveXAttrRespMsg);
       HANDLE(SetXAttrResp, SetXAttrRespMsg);

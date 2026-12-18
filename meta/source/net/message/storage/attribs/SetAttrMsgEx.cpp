@@ -9,6 +9,7 @@
 #include <program/Program.h>
 #include <session/EntryLock.h>
 #include <components/InvalWatch.h>
+#include <net/msghelpers/MsgHelperStat.h>
 #include "SetAttrMsgEx.h"
 
 #include <boost/lexical_cast.hpp>
@@ -77,8 +78,8 @@ std::unique_ptr<MirroredMessageResponseState> SetAttrMsgEx::executeLocally(Respo
       else
          setAttrRes = metaStore->setAttr(entryInfo, getValidAttribs(), getAttribs());
 
-      if (setAttrRes != FhgfsOpsErr_SUCCESS || !(shouldFixTimestamps() || getFileEvent()))
-         return boost::make_unique<ResponseState>(setAttrRes);
+      if (setAttrRes != FhgfsOpsErr_SUCCESS)
+         return std::make_unique<ResponseState>(setAttrRes);
 
       if (shouldFixTimestamps())
       {
@@ -107,7 +108,16 @@ std::unique_ptr<MirroredMessageResponseState> SetAttrMsgEx::executeLocally(Respo
          logEvent(app->getFileEventLogger(), *getFileEvent(), eventCtx);
       }
 
-      return boost::make_unique<ResponseState>(setAttrRes);
+      ResponseState response(setAttrRes);
+      CacheObjectMetadata cacheMeta;
+      StatData statData;
+
+      // post-op attributes so the client doesn't refetch
+      if (isMsgHeaderCompatFeatureFlagSet(SETATTRMSG_COMPAT_FLAG_POSTOPSTAT) && !isSecondary
+            && MsgHelperStat::postOpStat(ctx, entryInfo, getMsgHeaderUserID(), cacheMeta, statData) )
+         response.setPostOpStat(cacheMeta, statData);
+
+      return std::make_unique<ResponseState>(std::move(response));
    }
 
    // update nlink count if requested by caller
@@ -115,20 +125,20 @@ std::unique_ptr<MirroredMessageResponseState> SetAttrMsgEx::executeLocally(Respo
       isMsgHeaderFeatureFlagSet(SETATTRMSG_FLAG_DECR_NLINKCNT))
    {
       // error: both increase and decrease of nlink count was requested
-      return boost::make_unique<ResponseState>(FhgfsOpsErr_INTERNAL);
+      return std::make_unique<ResponseState>(FhgfsOpsErr_INTERNAL);
    }
    else if (isMsgHeaderFeatureFlagSet(SETATTRMSG_FLAG_INCR_NLINKCNT) ||
       isMsgHeaderFeatureFlagSet(SETATTRMSG_FLAG_DECR_NLINKCNT))
    {
       int val = isMsgHeaderFeatureFlagSet(SETATTRMSG_FLAG_INCR_NLINKCNT) ? 1 : -1;
       setAttrRes = metaStore->incDecLinkCount(entryInfo, val);
-      return boost::make_unique<ResponseState>(setAttrRes);
+      return std::make_unique<ResponseState>(setAttrRes);
    }
 
    // we need to reference the inode first, as we want to use it several times
    auto [inode, referenceRes] = metaStore->referenceFile(entryInfo);
    if (!inode)
-      return boost::make_unique<ResponseState>(referenceRes);
+      return std::make_unique<ResponseState>(referenceRes);
 
    // in the following we need to distinguish between several cases.
    // 1. if times shall be updated we need to send the update to the storage servers first
@@ -231,12 +241,25 @@ finish:
       logEvent(app->getFileEventLogger(), *getFileEvent(), eventCtx);
    }
 
+   if (responseSent)
+   {
+      metaStore->releaseFile(entryInfo->getParentEntryID(), inode);
+      return {};
+   }
+
+   ResponseState response(setAttrRes);
+   CacheObjectMetadata cacheMeta;
+   StatData statData;
+
+   // post-op attributes so the client doesn't refetch
+   if (isMsgHeaderCompatFeatureFlagSet(SETATTRMSG_COMPAT_FLAG_POSTOPSTAT)
+         && !isSecondary && setAttrRes == FhgfsOpsErr_SUCCESS
+         && MsgHelperStat::postOpStat(ctx, entryInfo, getMsgHeaderUserID(), cacheMeta, statData) )
+      response.setPostOpStat(cacheMeta, statData);
+
    metaStore->releaseFile(entryInfo->getParentEntryID(), inode);
 
-   if (!responseSent)
-      return boost::make_unique<ResponseState>(setAttrRes);
-   else
-      return {};
+   return std::make_unique<ResponseState>(std::move(response));
 }
 
 void SetAttrMsgEx::forwardToSecondary(ResponseContext& ctx)

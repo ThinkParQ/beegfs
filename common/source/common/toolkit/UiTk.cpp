@@ -1,9 +1,9 @@
 #include "UiTk.h"
+#include "common/toolkit/StringTk.h"
 
-#include <boost/algorithm/string.hpp>
 
 bool uitk::userYNQuestion(const std::string& question,
-                          boost::optional<bool> defaultAnswer,
+                          std::optional<bool> defaultAnswer,
                           std::istream& input)
 {
    while (true) {
@@ -18,16 +18,14 @@ bool uitk::userYNQuestion(const std::string& question,
       const auto answer = [&input] () {
          std::string answer;
          std::getline(input, answer);
-         boost::to_upper(answer);
-         boost::trim(answer);
-         return answer;
+         return StringTk::strToUpper(StringTk::trim(answer));
       }();
 
       if (answer.empty())
       {
-         if (defaultAnswer.is_initialized())
+         if (defaultAnswer.has_value())
          {
-            return defaultAnswer.get();
+            return defaultAnswer.value();
          }
          else
          {
@@ -49,16 +47,14 @@ bool uitk::userExactConfirmPrompt(const std::string& question,
                                   const std::string& requiredInput,
                                   std::istream& input)
 {
-   std::string requiredUpper = requiredInput;
-   boost::to_upper(requiredUpper);
+   std::string requiredUpper = StringTk::strToUpper(requiredInput);
    while (true) {
       std::cout << question << "\n\n"
                << "Type \"" << requiredInput << "\" to confirm or \"no\" to abort: " << std::flush;
 
       std::string answer;
       std::getline(input, answer);
-      boost::to_upper(answer);
-      boost::trim(answer);
+      answer = StringTk::strToUpper(StringTk::trim(answer));
       if (answer == requiredUpper)
          return true;
       if ("N" == answer || "NO" == answer)

@@ -735,7 +735,7 @@ long FhgfsOpsIoctl_mkfileWithStripeHints(struct file *file, void __user *argp)
    parentEntryInfo = FhgfsInode_getEntryInfo(fhgfsParentInode);
 
    mkRes = FhgfsOpsRemoting_mkfileWithStripeHints(app, parentEntryInfo, &createInfo,
-      numtargets, chunksize, NULL);
+      numtargets, chunksize, NULL, NULL, NULL);
 
    FhgfsInode_entryInfoReadUnlock(fhgfsParentInode); // U N L O C K EntryInfo
 
@@ -892,7 +892,7 @@ static long FhgfsOpsIoctl_createFile(struct file *file, void __user *argp, int v
          LOG_DEBUG_FORMATTED(log, Log_SPAM, logContext, "Going to create file %s",
             createInfo.entryName);
 
-         mkRes = FhgfsOpsRemoting_mkfile(app, &parentInfo, &createInfo, NULL);
+         mkRes = FhgfsOpsRemoting_mkfile(app, &parentInfo, &createInfo, NULL, NULL, NULL);
          if(mkRes != FhgfsOpsErr_SUCCESS)
          {  // failure (note: no need to care about newEntryInfo, it was not allocated)
             LOG_DEBUG_FORMATTED(log, Log_SPAM, logContext, "mkfile failed");
@@ -925,7 +925,7 @@ static long FhgfsOpsIoctl_createFile(struct file *file, void __user *argp, int v
 
          // destroys &event
          mkRes = FhgfsOpsHelper_symlink(app, &parentInfo, fileInfo.symlinkTo,
-            &createInfo, &newEntryInfo);
+            &createInfo, &newEntryInfo, NULL, NULL);
 
          if(mkRes != FhgfsOpsErr_SUCCESS)
          {  // failed (note: no need to care about newEntryInfo, it was not allocated)
@@ -1327,7 +1327,7 @@ static long FhgfsOpsIoctl_setFileState(struct file *file, void __user *argp)
 
    LookupIntentInfoIn_init(&inInfo, parentEntryInfo, args.filename);
    LookupIntentInfoOut_prepare(&outInfo, &targetEntryInfo, &fhgfsStat);
-   remotingRes = FhgfsOpsRemoting_lookupIntent(app, &inInfo, &outInfo);
+   remotingRes = FhgfsOpsRemoting_lookupIntent(app, &inInfo, &outInfo, NULL, NULL, NULL);
 
    FhgfsInode_entryInfoReadUnlock(fhgfsParentInode);
 
@@ -1461,7 +1461,7 @@ static long FhgfsOpsIoctl_GetEntryInfoV2(struct file *file, void __user *argp)
       FhgfsInode_entryInfoReadLock(fhgfsParentInode);
       LookupIntentInfoIn_init(&inInfo, FhgfsInode_getEntryInfo(fhgfsParentInode), filename);
       LookupIntentInfoOut_prepare(&outInfo, &childEntryInfo, &fhgfsStat);
-      lookupRes = FhgfsOpsRemoting_lookupIntent(app, &inInfo, &outInfo);
+      lookupRes = FhgfsOpsRemoting_lookupIntent(app, &inInfo, &outInfo, NULL, NULL, NULL);
       FhgfsInode_entryInfoReadUnlock(fhgfsParentInode);
 
       if (lookupRes != FhgfsOpsErr_SUCCESS || outInfo.lookupRes != FhgfsOpsErr_SUCCESS)
@@ -1497,7 +1497,7 @@ static long FhgfsOpsIoctl_GetEntryInfoV2(struct file *file, void __user *argp)
       if (put_user(entryInfo->featureFlags, &arg->featureFlags))
          goto cleanup;
 
-      rpcRes = FhgfsOpsRemoting_GetEntryInfo(app, entryInfo, &result);
+      rpcRes = FhgfsOpsRemoting_GetEntryInfo(app, entryInfo, &result, NULL);
 
       if (rpcRes != FhgfsOpsErr_SUCCESS)
       {
@@ -1542,7 +1542,7 @@ static long FhgfsOpsIoctl_GetEntryInfoV2(struct file *file, void __user *argp)
       if (put_user(entryInfo->featureFlags, &arg->featureFlags))
          goto cleanup_entryinfo;
 
-      rpcRes = FhgfsOpsRemoting_GetEntryInfo(app, entryInfo, &result);
+      rpcRes = FhgfsOpsRemoting_GetEntryInfo(app, entryInfo, &result, NULL);
 
       FhgfsInode_entryInfoReadUnlock(fhgfsParentInode);
 

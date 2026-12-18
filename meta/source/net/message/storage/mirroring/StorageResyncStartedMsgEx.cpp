@@ -52,7 +52,7 @@ void StorageResyncStartedMsgEx::pauseWorkers()
 {
    App* app = Program::getApp();
    WorkerList* workers = app->getWorkers();
-   MultiWorkQueue* workQueue = app->getWorkQueue();
+   AbstractWorkQueue* workQueue = app->getWorkQueue();
    pthread_t threadID = PThread::getCurrentThreadID();
 
    // Stop all worker threads except our own

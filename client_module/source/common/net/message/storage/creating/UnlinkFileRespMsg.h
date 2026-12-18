@@ -1,7 +1,7 @@
 #ifndef UNLINKFILERESPMSG_H_
 #define UNLINKFILERESPMSG_H_
 
-#include <common/net/message/SimpleIntMsg.h>
+#include <common/net/message/PostOpIntMsg.h>
 
 
 struct UnlinkFileRespMsg;
@@ -14,18 +14,18 @@ static inline int UnlinkFileRespMsg_getValue(UnlinkFileRespMsg* this);
 
 struct UnlinkFileRespMsg
 {
-   SimpleIntMsg simpleIntMsg;
+   PostOpIntMsg postOpIntMsg;
 };
 
 
 void UnlinkFileRespMsg_init(UnlinkFileRespMsg* this)
 {
-   SimpleIntMsg_init( (SimpleIntMsg*)this, NETMSGTYPE_UnlinkFileResp);
+   PostOpIntMsg_init( (PostOpIntMsg*)this, NETMSGTYPE_UnlinkFileResp);
 }
 
 int UnlinkFileRespMsg_getValue(UnlinkFileRespMsg* this)
 {
-   return SimpleIntMsg_getValue( (SimpleIntMsg*)this);
+   return PostOpIntMsg_getValue( (PostOpIntMsg*)this);
 }
 
 

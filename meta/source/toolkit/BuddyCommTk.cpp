@@ -24,7 +24,7 @@ enum {
 
 RWLock buddyNeedsResyncLock;
 std::unique_ptr<PreallocatedFile<uint8_t>> buddyNeedsResyncFile;
-boost::optional<TimerQueue::EntryHandle> setBuddyNeedsResyncEntry;
+std::optional<TimerQueue::EntryHandle> setBuddyNeedsResyncEntry;
 
 bool setBuddyNeedsResyncComm(Node& mgmtNode, const MirrorBuddyGroupMapper& bgm, TimerQueue& timerQ,
       NumNodeID localNodeID);
@@ -41,7 +41,7 @@ void setBuddyNeedsResync(Node& mgmtNode, const MirrorBuddyGroupMapper& bgm, Time
 {
    const RWLockGuard lock(buddyNeedsResyncLock, SafeRWLock_WRITE);
 
-   const auto oldState = buddyNeedsResyncFile->read().get_value_or(BUDDY_RESYNC_NOT_REQUIRED);
+   const auto oldState = buddyNeedsResyncFile->read().value_or(BUDDY_RESYNC_NOT_REQUIRED);
    const auto newState = needsResync
       ? BUDDY_RESYNC_REQUIRED_UNACKED
       : BUDDY_RESYNC_NOT_REQUIRED_UNACKED;
@@ -72,7 +72,7 @@ bool getBuddyNeedsResync()
 {
    const RWLockGuard lock(buddyNeedsResyncLock, SafeRWLock_READ);
 
-   const auto state = buddyNeedsResyncFile->read().get_value_or(BUDDY_RESYNC_NOT_REQUIRED);
+   const auto state = buddyNeedsResyncFile->read().value_or(BUDDY_RESYNC_NOT_REQUIRED);
    return state & BUDDY_RESYNC_REQUIRED_FLAG;
 }
 
@@ -84,7 +84,7 @@ bool setBuddyNeedsResyncComm(Node& mgmtNode, const MirrorBuddyGroupMapper& bgm, 
    // retrySetBuddyNeedsResyncComm. always reading the current state and sending that fixes this:
    // if the state is not unacked we can return without doing anything, and if it is nobody can
    // change it while we are using it.
-   const auto state = buddyNeedsResyncFile->read().get_value_or(BUDDY_RESYNC_NOT_REQUIRED);
+   const auto state = buddyNeedsResyncFile->read().value_or(BUDDY_RESYNC_NOT_REQUIRED);
    const bool needsResync = state & BUDDY_RESYNC_REQUIRED_FLAG;
 
    if (!(state & BUDDY_RESYNC_UNACKED_FLAG))
@@ -148,7 +148,7 @@ namespace BuddyCommTk
       buddyNeedsResyncFile = std::make_unique<PreallocatedFile<uint8_t>>(
             BUDDY_NEEDS_RESYNC_FILENAME, S_IRUSR | S_IWUSR);
 
-      if (buddyNeedsResyncFile->read().get_value_or(0) & BUDDY_RESYNC_UNACKED_FLAG)
+      if (buddyNeedsResyncFile->read().value_or(0) & BUDDY_RESYNC_UNACKED_FLAG)
       {
          setBuddyNeedsResyncEntry = timerQ.enqueue(std::chrono::seconds(0), [&, localNodeID] {
             retrySetBuddyNeedsResyncComm(mgmtNode, bgm, timerQ, localNodeID);

@@ -27,6 +27,7 @@ struct GlobalInodeLockEntry
    GlobalInodeLockReferencer* inodeRefer;
    LockOperationType opType;
    int64_t timeElapsed;  // Seconds since lock acquisition
+   UInt16Vector busyTargetIDs; // CHUNK_REBALANCING only: source and destination of moves in flight
 
    GlobalInodeLockEntry(GlobalInodeLockReferencer* ref, LockOperationType type)
       : inodeRefer(ref), opType(type), timeElapsed(0) {}
@@ -51,11 +52,11 @@ class GlobalInodeLockStore
       }
 
       FhgfsOpsErr insertFileInode(EntryInfo* entryInfo, FileEvent* fileEvent, bool increaseRefCount,
-                                  LockOperationType opType);
+                                  LockOperationType opType, uint16_t srcTargetID = 0,
+                                  uint16_t destTargetID = 0);
       bool releaseFileInode(const std::string& entryID, LockOperationType opType);
 
       bool lookupFileInode(EntryInfo* entryInfo);
-      FileInode* getFileInode(EntryInfo* entryInfo);
       FileInode* getFileInodeUnreferenced(EntryInfo* entryInfo);
       void updateInodeLockTimesteps(int64_t timeElapsed, unsigned int maxTimeLimit, LockOperationType opType);
 

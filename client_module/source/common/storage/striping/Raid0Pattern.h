@@ -19,14 +19,14 @@ static inline void Raid0Pattern_uninit(StripePattern* this);
 static inline void __Raid0Pattern_assignVirtualFunctions(Raid0Pattern* this);
 
 // virtual functions
-extern bool Raid0Pattern_deserializePattern(StripePattern* this, DeserializeCtx* ctx);
+bool Raid0Pattern_deserializePattern(StripePattern* this, DeserializeCtx* ctx);
 
-extern size_t Raid0Pattern_getStripeTargetIndex(StripePattern* this, int64_t pos);
-extern uint16_t Raid0Pattern_getStripeTargetID(StripePattern* this, int64_t pos);
-extern void Raid0Pattern_getStripeTargetIDsCopy(StripePattern* this, UInt16Vec* outTargetIDs);
-extern UInt16Vec* Raid0Pattern_getStripeTargetIDs(StripePattern* this);
-extern unsigned Raid0Pattern_getMinNumTargets(StripePattern* this);
-extern unsigned Raid0Pattern_getDefaultNumTargets(StripePattern* this);
+size_t Raid0Pattern_getStripeTargetIndex(StripePattern* this, int64_t pos);
+uint16_t Raid0Pattern_getStripeTargetID(StripePattern* this, int64_t pos);
+void Raid0Pattern_getStripeTargetIDsCopy(StripePattern* this, UInt16Vec* outTargetIDs);
+UInt16Vec* Raid0Pattern_getStripeTargetIDs(StripePattern* this);
+unsigned Raid0Pattern_getMinNumTargets(StripePattern* this);
+unsigned Raid0Pattern_getDefaultNumTargets(StripePattern* this);
 
 
 

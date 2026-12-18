@@ -1,7 +1,5 @@
 #include "SessionStore.h"
 
-#include <boost/scoped_array.hpp>
-
 #include <mutex>
 
 /**
@@ -141,7 +139,7 @@ void SessionStore::deserializeForTarget(Deserializer& des, uint16_t targetID)
       if (unlikely(!des.good()))
          return;
 
-      auto session = boost::make_unique<Session>();
+      auto session = std::make_unique<Session>();
       session->deserializeForTarget(des, targetID);
       if (unlikely(!des.good()))
       {
@@ -170,7 +168,7 @@ bool SessionStore::loadFromFile(std::string filePath, uint16_t targetID)
    log.log(Log_DEBUG,"load sessions of target: " + StringTk::uintToStr(targetID));
 
    bool retVal = false;
-   boost::scoped_array<char> buf;
+   std::unique_ptr<char[]> buf;
    int readRes;
 
    struct stat statBuf;
@@ -233,7 +231,7 @@ bool SessionStore::saveToFile(std::string filePath, uint16_t targetID) const
 
    bool retVal = false;
 
-   boost::scoped_array<char> buf;
+   std::unique_ptr<char[]> buf;
    unsigned bufLen;
    ssize_t writeRes;
 

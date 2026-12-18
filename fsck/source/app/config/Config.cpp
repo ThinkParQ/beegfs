@@ -1,7 +1,7 @@
 #include <common/toolkit/StringTk.h>
 #include "Config.h"
 
-#include <../generated/FsckConfigFields.inc>  // bake in data definitions
+#include FSCK_CONFIG_DEF_FILE // bake in data definitions
 
 // Note: Keep in sync with enum RunMode
 RunModesElem const __RunModes[] =
@@ -51,6 +51,28 @@ enum RunMode Config::determineRunMode()
    // no valid mode found
 
    return RunMode_INVALID;
+}
+
+/**
+ * Whether the requested run mode will actually establish connections, and therefore needs
+ * connection authentication to be set up during config construction.
+ *
+ * "--help" and an invalid/absent run mode only print usage and exit, so they must not fail on a
+ * missing config file or connAuthFile. Unlike determineRunMode() this only peeks at the config
+ * map; it does not consume the run mode.
+ */
+bool Config::runModeNeedsCommunication() const
+{
+   // an explicit help request never communicates
+   if(configMap.find(RUNMODE_HELP_KEY_STRING) != configMap.end() )
+      return false;
+
+   // otherwise communication is only needed if a valid run mode was given
+   for(int i=0; __RunModes[i].modeString != NULL; i++)
+      if(configMap.find(__RunModes[i].modeString) != configMap.end() )
+         return true;
+
+   return false;
 }
 
 /**
@@ -126,10 +148,30 @@ void Config::initImplicitVals()
    if (!tuneDentryCacheSize)
       tuneDentryCacheSize = tuneDbFragmentSize / 384;
 
-   // read in connAuthFile only if we are running as root.
-   // if not root, the program will abort anyway
-   if(!geteuid())
+   // Set up connection authentication only for invocations that actually communicate. For --help
+   // or an invalid/absent run mode, fsck just prints usage and exits, so config construction must
+   // not fail here on a missing config file or connAuthFile. Only relevant as root anyway; if not
+   // root, a real run mode aborts later with a "requires root privileges" message.
+   if(runModeNeedsCommunication() && !geteuid())
    {
+      /* If no config file was specified and none exists at the default location, connAuthFile
+         (which is normally defined in the client config file) will be empty. In that case,
+         initConnAuthHash() would throw the generic "No connAuthFile configured" error, which is
+         misleading here: the real problem is the missing config file. Give a targeted hint
+         instead, unless the user explicitly opted out of authentication. */
+      if(cfgFile.empty() && connAuthFile.empty() && !connDisableAuthentication)
+      {
+         throw InvalidConfigException(
+            "No BeeGFS client config file found at the default location ("
+            CONFIG_DEFAULT_CFGFILENAME ").\n"
+            "Either specify a config file with --cfgFile, for example:\n"
+            "  beegfs-fsck --checkfs --cfgFile=/etc/beegfs/beegfs-client-1.conf\n"
+            "or pass the required connection settings directly as flags, for example:\n"
+            "  beegfs-fsck --checkfs --sysMgmtdHost=<host> --connAuthFile=/etc/beegfs/conn.auth\n"
+            "(or use --connDisableAuthentication=true to run without connection authentication, "
+            "which is insecure and not recommended).");
+      }
+
       AbstractConfig::initConnAuthHash(connAuthFile, &connAuthHash);
    }
 }

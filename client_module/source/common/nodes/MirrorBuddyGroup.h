@@ -47,16 +47,16 @@ struct MirrorBuddyGroup
    };
 };
 
-extern struct MirrorBuddyGroup* MirrorBuddyGroup_constructFromTargetIDs(uint16_t groupID,
+struct MirrorBuddyGroup* MirrorBuddyGroup_constructFromTargetIDs(uint16_t groupID,
       uint16_t doneBufferSize, uint16_t firstTargetID, uint16_t secondTargetID);
-extern void MirrorBuddyGroup_put(MirrorBuddyGroup* this);
+void MirrorBuddyGroup_put(MirrorBuddyGroup* this);
 
-extern int MirrorBuddyGroup_acquireSequenceNumber(MirrorBuddyGroup* this,
+int MirrorBuddyGroup_acquireSequenceNumber(MirrorBuddyGroup* this,
    uint64_t* acknowledgeSeq, bool* isSelective, uint64_t* seqNo,
    struct BuddySequenceNumber** handle, bool allowWait);
-extern void MirrorBuddyGroup_releaseSequenceNumber(MirrorBuddyGroup* this,
+void MirrorBuddyGroup_releaseSequenceNumber(MirrorBuddyGroup* this,
    struct BuddySequenceNumber** handle);
 
-extern void MirrorBuddyGroup_setSeqNoBase(MirrorBuddyGroup* this, uint64_t seqNoBase);
+void MirrorBuddyGroup_setSeqNoBase(MirrorBuddyGroup* this, uint64_t seqNoBase);
 
 #endif /* MIRRORBUDDYGROUP_H */

@@ -7,12 +7,12 @@
 #include <common/toolkit/list/UInt8List.h>
 
 
-extern bool NodesTk_downloadNodes(App* app, Node* sourceNode, NodeType nodeType,
+bool NodesTk_downloadNodes(App* app, Node* sourceNode, NodeType nodeType,
    NodeList* outNodeList, NumNodeID* outRootNodeID, bool* outRootIsBuddyMirrored);
-extern bool NodesTk_downloadTargetMappings(App* app, Node* sourceNode, struct list_head* mappings);
-extern bool NodesTk_downloadStatesAndBuddyGroups(App* app, Node* sourceNode,
+bool NodesTk_downloadTargetMappings(App* app, Node* sourceNode, struct list_head* mappings);
+bool NodesTk_downloadStatesAndBuddyGroups(App* app, Node* sourceNode,
    NodeType nodeType, struct list_head* groups, struct list_head* states);
-extern unsigned NodesTk_dropAllConnsByStore(NodeStoreEx* nodes);
+unsigned NodesTk_dropAllConnsByStore(NodeStoreEx* nodes);
 
 
 #endif /* NODESTK_H_ */

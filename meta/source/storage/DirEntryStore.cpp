@@ -1,4 +1,5 @@
 #include <common/storage/Path.h>
+#include <common/threading/UniqueRWLock.h>
 #include <program/Program.h>
 #include <toolkit/StorageTkEx.h>
 #include "DirEntryStore.h"
@@ -184,11 +185,9 @@ FhgfsOpsErr DirEntryStore::makeEntry(DirEntry* entry)
 {
    FhgfsOpsErr mkRes;
 
-   SafeRWLock safeLock(&rwlock, SafeRWLock_WRITE);
+   RWLockGuard safeLock(rwlock, SafeRWLock_WRITE);
 
    mkRes = makeEntryUnlocked(entry);
-
-   safeLock.unlock();
 
    return mkRes;
 }
@@ -225,11 +224,9 @@ FhgfsOpsErr DirEntryStore::makeEntryUnlocked(DirEntry* entry)
  */
 FhgfsOpsErr DirEntryStore::linkInodeToDir(const std::string& inodePath, const std::string &fileName)
 {
-   SafeRWLock safeLock(&rwlock, SafeRWLock_WRITE);
+   RWLockGuard safeLock(rwlock, SafeRWLock_WRITE);
 
    FhgfsOpsErr retVal = linkInodeToDirUnlocked(inodePath, fileName);
-
-   safeLock.unlock();
 
    return retVal;
 }
@@ -271,11 +268,9 @@ FhgfsOpsErr DirEntryStore::linkInodeToDirUnlocked(const std::string& inodePath,
  */
 FhgfsOpsErr DirEntryStore::removeDir(const std::string& entryName, DirEntry** outDirEntry)
 {
-   SafeRWLock safeLock(&rwlock, SafeRWLock_WRITE);
+   RWLockGuard safeLock(rwlock, SafeRWLock_WRITE);
 
    FhgfsOpsErr delErr = removeDirUnlocked(entryName, outDirEntry);
-
-   safeLock.unlock();
 
    return delErr;
 }
@@ -291,11 +286,9 @@ FhgfsOpsErr DirEntryStore::removeDir(const std::string& entryName, DirEntry** ou
 FhgfsOpsErr DirEntryStore::unlinkDirEntry(const std::string& entryName, DirEntry* entry,
    unsigned unlinkTypeFlags)
 {
-   SafeRWLock safeLock(&rwlock, SafeRWLock_WRITE);
+   RWLockGuard safeLock(rwlock, SafeRWLock_WRITE);
 
    FhgfsOpsErr delErr = unlinkDirEntryUnlocked(entryName, entry, unlinkTypeFlags);
-
-   safeLock.unlock();
 
    return delErr;
 }
@@ -373,16 +366,16 @@ FhgfsOpsErr DirEntryStore::linkEntryInDir(const std::string& fromEntryName,
 {
    const char *logContext = "DirEntryStore renameEntry";
 
+   UniqueRWLock safeLock(rwlock, SafeRWLock_WRITE);
+
+   FhgfsOpsErr retVal = FhgfsOpsErr_SUCCESS;
+
    if (!Path::isValidPathComponent(fromEntryName) || !Path::isValidPathComponent(toEntryName) )
    {
       LogContext(logContext).log(Log_WARNING, "Rejecting unsafe dentry link; from: " + fromEntryName
          + " to: " + toEntryName);
       return FhgfsOpsErr_INVAL;
    }
-
-   SafeRWLock safeLock(&rwlock, SafeRWLock_WRITE);
-
-   FhgfsOpsErr retVal = FhgfsOpsErr_SUCCESS;
 
    std::string fromPath = getDirEntryPathUnlocked() + '/' + fromEntryName;
    std::string toPath   = getDirEntryPathUnlocked() + '/' + toEntryName;
@@ -423,16 +416,16 @@ FhgfsOpsErr DirEntryStore::renameEntry(const std::string& fromEntryName,
 {
    const char *logContext = "DirEntryStore renameEntry";
 
+   UniqueRWLock safeLock(rwlock, SafeRWLock_WRITE);
+
+   FhgfsOpsErr retVal = FhgfsOpsErr_SUCCESS;
+
    if (!Path::isValidPathComponent(fromEntryName) || !Path::isValidPathComponent(toEntryName) )
    {
       LogContext(logContext).log(Log_WARNING, "Rejecting unsafe dentry rename; from: "
          + fromEntryName + " to: " + toEntryName);
       return FhgfsOpsErr_INVAL;
    }
-
-   SafeRWLock safeLock(&rwlock, SafeRWLock_WRITE);
-
-   FhgfsOpsErr retVal = FhgfsOpsErr_SUCCESS;
 
    std::string fromPath = getDirEntryPathUnlocked() + '/' + fromEntryName;
    std::string toPath   = getDirEntryPathUnlocked() + '/' + toEntryName;
@@ -508,7 +501,7 @@ FhgfsOpsErr DirEntryStore::listIncrementalEx(int64_t serverOffset,
       // when setting availableRespBufSize
    }
 
-   UniqueRWLock lock(rwlock, SafeRWLock_READ); // L O C K
+   RWLockGuard lock(rwlock, SafeRWLock_READ);
 
    DIR* dirHandle = opendir(getDirEntryPathUnlocked().c_str() );
    if (!dirHandle)
@@ -672,7 +665,7 @@ FhgfsOpsErr DirEntryStore::listIDFilesIncremental(int64_t serverOffset,
    uint64_t numEntries = 0;
    struct dirent* dirEntry = NULL;
 
-   SafeRWLock safeLock(&rwlock, SafeRWLock_READ); // L O C K
+   RWLockGuard safeLock(rwlock, SafeRWLock_READ); // L O C K
 
    std::string path = MetaStorageTk::getMetaDirEntryIDPath(getDirEntryPathUnlocked());
 
@@ -682,7 +675,7 @@ FhgfsOpsErr DirEntryStore::listIDFilesIncremental(int64_t serverOffset,
       LogContext(logContext).logErr(std::string("Unable to open dentry-by-ID directory: ") +
          path + ". SysErr: " + System::getErrString() );
 
-      goto err_unlock;
+      return retVal;
    }
 
 
@@ -725,9 +718,6 @@ FhgfsOpsErr DirEntryStore::listIDFilesIncremental(int64_t serverOffset,
 
    closedir(dirHandle);
 
-err_unlock:
-   safeLock.unlock(); // U N L O C K
-
    return retVal;
 }
 
@@ -735,11 +725,9 @@ bool DirEntryStore::exists(const std::string& entryName)
 {
    bool existsRes = false;
 
-   SafeRWLock safeLock(&rwlock, SafeRWLock_READ); // L O C K
+   RWLockGuard safeLock(rwlock, SafeRWLock_READ); // L O C K
 
    existsRes = existsUnlocked(entryName);
-
-   safeLock.unlock(); // U N L O C K
 
    return existsRes;
 }
@@ -771,7 +759,7 @@ FhgfsOpsErr DirEntryStore::getEntryData(const std::string& entryName, EntryInfo*
 {
    FhgfsOpsErr retVal = FhgfsOpsErr_PATHNOTEXISTS;
 
-   SafeRWLock safeLock(&rwlock, SafeRWLock_READ); // L O C K
+   RWLockGuard safeLock(rwlock, SafeRWLock_READ); // L O C K
 
    DirEntry entry(entryName);
 
@@ -804,8 +792,6 @@ FhgfsOpsErr DirEntryStore::getEntryData(const std::string& entryName, EntryInfo*
       retVal = FhgfsOpsErr_SUCCESS;
    }
 
-   safeLock.unlock(); // U N L O C K
-
    return retVal;
 }
 
@@ -814,11 +800,9 @@ FhgfsOpsErr DirEntryStore::getEntryData(const std::string& entryName, EntryInfo*
  */
 DirEntry* DirEntryStore::dirEntryCreateFromFile(const std::string& entryName)
 {
-   SafeRWLock safeLock(&rwlock, SafeRWLock_READ); // L O C K
+   RWLockGuard safeLock(rwlock, SafeRWLock_READ); // L O C K
 
    DirEntry* dirEntry= DirEntry::createFromFile(this->getDirEntryPathUnlocked(), entryName);
-
-   safeLock.unlock(); // U N L O C K
 
    return dirEntry;
 }
@@ -844,7 +828,7 @@ FhgfsOpsErr DirEntryStore::setOwnerNodeID(const std::string& entryName, NumNodeI
    DirEntry entry(entryName);
    bool loadRes;
 
-   SafeRWLock safeLock(&rwlock, SafeRWLock_WRITE);
+   RWLockGuard safeLock(rwlock, SafeRWLock_WRITE);
 
    loadRes = entry.loadFromFileName(getDirEntryPathUnlocked(), entryName);
    if(!loadRes)
@@ -858,7 +842,6 @@ FhgfsOpsErr DirEntryStore::setOwnerNodeID(const std::string& entryName, NumNodeI
          retVal = FhgfsOpsErr_SUCCESS;
       }
    }
-   safeLock.unlock();
 
    return retVal;
 }

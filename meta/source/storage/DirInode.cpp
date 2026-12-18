@@ -1,3 +1,4 @@
+#include <common/threading/UniqueRWLock.h>
 #include <net/msghelpers/MsgHelperXAttr.h>
 #include <common/storage/striping/Raid0Pattern.h>
 #include <common/storage/striping/Raid10Pattern.h>
@@ -57,12 +58,10 @@ DirInode::DirInode(const std::string& id, int mode, unsigned userID, unsigned gr
 StripePattern* DirInode::createFileStripePattern(const UInt16List* preferredTargets,
    unsigned numtargets, unsigned chunksize, StoragePoolId storagePoolId)
 {
-   SafeRWLock safeLock(&rwlock, SafeRWLock_READ); // L O C K
+   RWLockGuard safeLock(rwlock, SafeRWLock_READ); // L O C K
 
    StripePattern* filePattern = createFileStripePatternUnlocked(preferredTargets, numtargets,
       chunksize, storagePoolId);
-
-   safeLock.unlock(); // U N L O C K
 
    return filePattern;
 }
@@ -223,11 +222,9 @@ StripePattern* DirInode::createFileStripePatternUnlocked(const UInt16List* prefe
 
 StripePattern* DirInode::getStripePatternClone()
 {
-   SafeRWLock safeLock(&rwlock, SafeRWLock_READ);
+   RWLockGuard safeLock(rwlock, SafeRWLock_READ);
 
    StripePattern* pattern = stripePattern->clone();
-
-   safeLock.unlock();
 
    return pattern;
 }
@@ -302,7 +299,7 @@ FhgfsOpsErr DirInode::setStripePattern(const StripePattern& newPattern, uint32_t
 FhgfsOpsErr DirInode::setRemoteStorageTarget(const RemoteStorageTarget& rst)
 {
    const char* logContext = "Set Remote Storage Target (DirInode)";
-   UniqueRWLock lock(rwlock, SafeRWLock_WRITE);
+   RWLockGuard lock(rwlock, SafeRWLock_WRITE);
 
    bool loadSuccess = loadIfNotLoadedUnlocked();
    if (!loadSuccess)
@@ -336,7 +333,7 @@ FhgfsOpsErr DirInode::setRemoteStorageTarget(const RemoteStorageTarget& rst)
 FhgfsOpsErr DirInode::clearRemoteStorageTarget()
 {
    const char* logContext = "Clear Remote Storage Target (DirInode)";
-   UniqueRWLock lock(rwlock, SafeRWLock_WRITE);
+   RWLockGuard lock(rwlock, SafeRWLock_WRITE);
 
    bool loadSuccess = loadIfNotLoadedUnlocked();
    if (!loadSuccess)
@@ -416,12 +413,10 @@ FhgfsOpsErr DirInode::listIncremental(int64_t serverOffset,
 FhgfsOpsErr DirInode::listIncrementalEx(int64_t serverOffset,
    unsigned maxOutNames, bool filterDots, ListIncExOutArgs& outArgs, unsigned availableRespBufSize)
 {
-   SafeRWLock safeLock(&rwlock, SafeRWLock_READ); // L O C K
+   RWLockGuard safeLock(rwlock, SafeRWLock_READ); // L O C K
 
    FhgfsOpsErr listRes = entries.listIncrementalEx(serverOffset, maxOutNames, filterDots, outArgs,
       availableRespBufSize);
-
-   safeLock.unlock(); // U N L O C K
 
    return listRes;
 }
@@ -444,12 +439,10 @@ FhgfsOpsErr DirInode::listIncrementalEx(int64_t serverOffset,
 FhgfsOpsErr DirInode::listIDFilesIncremental(int64_t serverOffset, uint64_t incrementalOffset,
    unsigned maxOutNames, ListIncExOutArgs& outArgs)
 {
-   SafeRWLock safeLock(&rwlock, SafeRWLock_READ); // L O C K
+   RWLockGuard safeLock(rwlock, SafeRWLock_READ); // L O C K
 
    FhgfsOpsErr listRes = entries.listIDFilesIncremental(serverOffset, incrementalOffset,
       maxOutNames, outArgs);
-
-   safeLock.unlock(); // U N L O C K
 
    return listRes;
 }
@@ -459,11 +452,9 @@ FhgfsOpsErr DirInode::listIDFilesIncremental(int64_t serverOffset, uint64_t incr
  */
 bool DirInode::exists(const std::string& entryName)
 {
-   SafeRWLock safeLock(&rwlock, SafeRWLock_READ); // L O C K
+   RWLockGuard safeLock(rwlock, SafeRWLock_READ); // L O C K
 
    bool retVal = entries.exists(entryName);
-
-   safeLock.unlock(); // U N L O C K
 
    return retVal;
 }
@@ -475,7 +466,7 @@ bool DirInode::exists(const std::string& entryName)
 FhgfsOpsErr DirInode::getEntryData(const std::string& entryName, EntryInfo* outInfo,
    FileInodeStoreData* outInodeMetaData)
 {
-   SafeRWLock safeLock(&rwlock, SafeRWLock_READ); // L O C K
+   RWLockGuard safeLock(rwlock, SafeRWLock_READ); // L O C K
 
    FhgfsOpsErr retVal = entries.getEntryData(entryName, outInfo, outInodeMetaData);
 
@@ -488,8 +479,6 @@ FhgfsOpsErr DirInode::getEntryData(const std::string& entryName, EntryInfo* outI
       }
    }
 
-   safeLock.unlock(); // U N L O C K
-
    return retVal;
 }
 
@@ -499,12 +488,10 @@ FhgfsOpsErr DirInode::getEntryData(const std::string& entryName, EntryInfo* outI
  */
 FhgfsOpsErr DirInode::makeDirEntry(DirEntry& entry)
 {
-   SafeRWLock safeLock(&rwlock, SafeRWLock_WRITE); // L O C K
+   RWLockGuard safeLock(rwlock, SafeRWLock_WRITE); // L O C K
 
    // we always delete the entry from this method
    FhgfsOpsErr mkRes = makeDirEntryUnlocked(&entry);
-
-   safeLock.unlock(); // U N L O C K
 
    return mkRes;
 }
@@ -589,12 +576,10 @@ FhgfsOpsErr DirInode::linkFilesInDirUnlocked(const std::string& fromName, FileIn
  */
 FhgfsOpsErr DirInode::linkFileInodeToDir(const std::string& inodePath, const std::string& fileName)
 {
-   SafeRWLock safeLock(&rwlock, SafeRWLock_WRITE); // L O C K
+   RWLockGuard safeLock(rwlock, SafeRWLock_WRITE); // L O C K
 
    // we always delete the entry from this method
    FhgfsOpsErr retVal = linkFileInodeToDirUnlocked(inodePath, fileName);
-
-   safeLock.unlock(); // U N L O C K
 
    return retVal;
 }
@@ -629,11 +614,9 @@ FhgfsOpsErr DirInode::linkFileInodeToDirUnlocked(const std::string& inodePath,
 
 FhgfsOpsErr DirInode::removeDir(const std::string& entryName, DirEntry** outDirEntry)
 {
-   SafeRWLock safeLock(&rwlock, SafeRWLock_WRITE); // L O C K
+   RWLockGuard safeLock(rwlock, SafeRWLock_WRITE); // L O C K
 
    FhgfsOpsErr rmRes = removeDirUnlocked(entryName, outDirEntry);
-
-   safeLock.unlock(); // U N L O C K
 
    return rmRes;
 }
@@ -681,11 +664,9 @@ FhgfsOpsErr DirInode::removeDirUnlocked(const std::string& entryName, DirEntry**
 FhgfsOpsErr DirInode::renameDirEntry(const std::string& fromName, const std::string& toName,
    DirEntry* overWriteEntry)
 {
-   SafeRWLock safeLock(&rwlock, SafeRWLock_WRITE); // L O C K
+   RWLockGuard safeLock(rwlock, SafeRWLock_WRITE); // L O C K
 
    FhgfsOpsErr renameRes = renameDirEntryUnlocked(fromName, toName, overWriteEntry);
-
-   safeLock.unlock(); // U N L O C K
 
    return renameRes;
 }
@@ -741,11 +722,9 @@ FhgfsOpsErr DirInode::renameDirEntryUnlocked(const std::string& fromName, const 
 FhgfsOpsErr DirInode::unlinkDirEntry(const std::string& entryName, DirEntry* entry,
    unsigned unlinkTypeFlags)
 {
-   SafeRWLock safeLock(&rwlock, SafeRWLock_WRITE); // L O C K
+   RWLockGuard safeLock(rwlock, SafeRWLock_WRITE); // L O C K
 
    FhgfsOpsErr unlinkRes = unlinkDirEntryUnlocked(entryName, entry, unlinkTypeFlags);
-
-   safeLock.unlock(); // U N L O C K
 
    return unlinkRes;
 }
@@ -827,11 +806,9 @@ out:
 
 FhgfsOpsErr DirInode::refreshMetaInfo()
 {
-   SafeRWLock safeLock(&rwlock, SafeRWLock_WRITE); // L O C K
+   RWLockGuard safeLock(rwlock, SafeRWLock_WRITE); // L O C K
 
    FhgfsOpsErr retVal = refreshMetaInfoUnlocked();
-
-   safeLock.unlock(); // U N L O C K
 
    return retVal;
 }
@@ -1467,18 +1444,16 @@ bool DirInode::removeStoredMetaDataFile(const std::string& id, bool isBuddyMirro
 
 bool DirInode::loadIfNotLoaded()
 {
-   SafeRWLock safeLock(&rwlock, SafeRWLock_WRITE);
+   RWLockGuard safeLock(rwlock, SafeRWLock_WRITE);
 
    bool loadRes = loadIfNotLoadedUnlocked();
-
-   safeLock.unlock();
 
    return loadRes;
 }
 
 void DirInode::invalidate()
 {
-   UniqueRWLock lock(rwlock, SafeRWLock_WRITE);
+   RWLockGuard lock(rwlock, SafeRWLock_WRITE);
    isLoaded = false;
 }
 
@@ -1712,7 +1687,7 @@ FhgfsOpsErr DirInode::getStatData(StatData& outStatData,
 
    const char* logContext = "DirInode::getStatData";
 
-   SafeRWLock safeLock(&rwlock, SafeRWLock_READ);
+   RWLockGuard safeLock(rwlock, SafeRWLock_READ);
 
    this->statData.setNumHardLinks(2 + numSubdirs); // +2 by definition (for "." and "<name>")
 
@@ -1737,8 +1712,6 @@ FhgfsOpsErr DirInode::getStatData(StatData& outStatData,
       *outParentEntryID = this->parentDirID;
    }
 
-   safeLock.unlock();
-
    return FhgfsOpsErr_SUCCESS;
 }
 
@@ -1747,7 +1720,7 @@ FhgfsOpsErr DirInode::getStatData(StatData& outStatData,
  */
 void DirInode::setStatData(StatData& statData)
 {
-   SafeRWLock safeLock(&rwlock, SafeRWLock_WRITE); // L O C K
+   UniqueRWLock safeLock(rwlock, SafeRWLock_WRITE); // L O C K
 
    this->statData = statData;
 
@@ -1776,11 +1749,9 @@ void DirInode::setStatData(StatData& statData)
  */
 bool DirInode::setAttrData(int validAttribs, SettableFileAttribs* attribs)
 {
-   SafeRWLock safeLock(&rwlock, SafeRWLock_WRITE); // L O C K
+   RWLockGuard safeLock(rwlock, SafeRWLock_WRITE); // L O C K
 
    bool retVal = setAttrDataUnlocked(validAttribs, attribs);
-
-   safeLock.unlock(); // U N L O C K
 
    return retVal;
 }
@@ -1855,14 +1826,13 @@ bool DirInode::setAttrDataUnlocked(int validAttribs, SettableFileAttribs* attrib
  */
 FhgfsOpsErr DirInode::setDirParentAndChangeTime(EntryInfo* entryInfo, NumNodeID parentNodeID)
 {
-   SafeRWLock safeLock(&rwlock, SafeRWLock_WRITE); // L O C K
+   RWLockGuard safeLock(rwlock, SafeRWLock_WRITE); // L O C K
 
    FhgfsOpsErr retVal = setDirParentAndChangeTimeUnlocked(entryInfo, parentNodeID);
 
    if (retVal == FhgfsOpsErr_SUCCESS)
       invalidate_target_by_entryid(entryInfo->getEntryID());
 
-   safeLock.unlock(); // U N L O C K
    return retVal;
 }
 
@@ -1953,7 +1923,7 @@ FhgfsOpsErr DirInode::removeXAttr(EntryInfo* file, const std::string& xAttrName)
       }
       else
       {
-         UniqueRWLock lock(rwlock, SafeRWLock_WRITE);
+         RWLockGuard lock(rwlock, SafeRWLock_WRITE);
          updateTimeStampsAndStoreToDisk(__func__);
       }
    }
@@ -1976,7 +1946,7 @@ FhgfsOpsErr DirInode::setXAttr(EntryInfo* file, const std::string& xAttrName,
             + "/" + file->getEntryID()
       : entries.getDirEntryPath();
 
-   FhgfsOpsErr result = XAttrTk::setUserXAttr(fileName, xAttrName, &xAttrValue[0],
+   FhgfsOpsErr result = XAttrTk::setUserXAttr(fileName, xAttrName, xAttrValue.data(),
          xAttrValue.size(), flags);
 
    if (result == FhgfsOpsErr_SUCCESS && updateTimestamps)
@@ -1992,7 +1962,7 @@ FhgfsOpsErr DirInode::setXAttr(EntryInfo* file, const std::string& xAttrName,
       }
       else
       {
-         UniqueRWLock lock(rwlock, SafeRWLock_WRITE);
+         RWLockGuard lock(rwlock, SafeRWLock_WRITE);
          updateTimeStampsAndStoreToDisk(__func__);
       }
    }
@@ -2010,20 +1980,13 @@ FhgfsOpsErr DirInode::setXAttr(EntryInfo* file, const std::string& xAttrName,
 
 FhgfsOpsErr DirInode::setOwnerNodeID(const std::string& entryName, NumNodeID ownerNode)
 {
-   SafeRWLock safeLock(&rwlock, SafeRWLock_WRITE); // L O C K
+   RWLockGuard safeLock(rwlock, SafeRWLock_WRITE); // L O C K
 
    bool loadSuccess = loadIfNotLoadedUnlocked();
    if (!loadSuccess)
-   {
-      safeLock.unlock();
       return FhgfsOpsErr_PATHNOTEXISTS;
-   }
 
-   FhgfsOpsErr retVal = entries.setOwnerNodeID(entryName, ownerNode);
-
-   safeLock.unlock(); // U N L O C K
-
-   return retVal;
+   return entries.setOwnerNodeID(entryName, ownerNode);
 }
 
 /**

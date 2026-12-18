@@ -1,7 +1,7 @@
 #pragma once
 
 #include <common/nodes/OpCounter.h>
-#include <common/threading/SafeRWLock.h>
+#include <common/threading/RWLockGuard.h>
 #include <common/nodes/Node.h>
 #include <vector>
 
@@ -76,18 +76,6 @@ class NodeOpStats
       RWLock lock;
 
    public:
-
-      /**
-       * Erase the given node from the map
-       *
-       * @param IP of a node
-       */
-      void removeClientFromMap(uint128_t nodeIP)
-      {
-         SafeRWLock safeLock(&lock, SafeRWLock_WRITE);
-         clientCounterMap.erase(nodeIP); // erase by key
-         safeLock.unlock();
-      }
 
 };
 

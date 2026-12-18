@@ -294,6 +294,34 @@ int BeeGFSNFS4Acl_checkPermission(const struct BeeGFSNFS4PreparedAcl *acl, struc
 }
 
 /*
+ * Decide whether a cached NFS4 ACL entry is still fresh.
+ *
+ * Two modes, selected per call since the fallback can engage at any time:
+ *   - Invalidation mode (remote invalidation enabled and not in fallback): the entry is fresh
+ *     while its stamp still matches the inode's CacheObject. A NULL CacheObject means the inode
+ *     was never subscribed to the invalidation stream, so its cache cannot be trusted and the
+ *     entry is treated as stale.
+ *   - Timer mode: the entry is fresh until the configured cache validity window elapses.
+ *
+ * Caller holds rcu_read_lock(); CacheObject_isStampCurrent() is lock-free and safe here.
+ */
+static bool BeeGFSNFS4Acl_isCacheValid(FhgfsInode *fhgfsInode, struct inode *inode, Config *cfg,
+   const struct BeeGFSNFS4AclCache *cached_acl)
+{
+   App* app = FhgfsOps_getApp(inode->i_sb);
+   unsigned timeout;
+
+   if (Config_getSysRemoteInvalEnabled(cfg) && !App_getInvalWatchFallback(app))
+      return CacheObject_isStampCurrent(READ_ONCE(fhgfsInode->co), &cached_acl->stamp);
+
+   timeout = FhgfsInode_getCacheValidityMS(inode->i_mode, cfg);
+   if (!timeout)
+      return false;
+
+   return Time_elapsedMS((Time*)&cached_acl->cached_at) <= timeout;
+}
+
+/*
  * BeeGFSNFS4Acl_cacheLookup() assumes the caller already holds
  * rcu_read_lock(); it does not acquire or release RCU itself.
  *
@@ -309,29 +337,26 @@ static enum BeeGFSNFS4AclCacheLookup BeeGFSNFS4Acl_cacheLookup(FhgfsInode *fhgfs
    Logger* log = App_getLogger(app);
    const char* logContext = __func__;
    const struct BeeGFSNFS4AclCache *cached_acl;
-   unsigned timeout;
-   unsigned elapsed;
 
    *out_cache = NULL;
 
    cached_acl = rcu_dereference(fhgfsInode->nfs4_acl_cache);
    if (!cached_acl)
-      return BEEGFS_NFS4ACL_CACHE_MISS;
-
-   timeout = FhgfsInode_getCacheValidityMS(inode->i_mode, cfg);
-   if (!timeout)
-      return BEEGFS_NFS4ACL_CACHE_MISS;
-
-   elapsed = Time_elapsedMS((Time*)&cached_acl->cached_at);
-   if (elapsed > timeout)
    {
+      atomic64_inc(&app->nfs4AclCacheMisses);
+      return BEEGFS_NFS4ACL_CACHE_MISS;
+   }
+
+   if (!BeeGFSNFS4Acl_isCacheValid(fhgfsInode, inode, cfg, cached_acl))
+   {
+      atomic64_inc(&app->nfs4AclCacheMisses);
       Logger_logFormatted(log, Log_DEBUG, logContext,
-         "NFS4 ACL cache expired (ino: %lu, elapsed: %u ms, timeout: %u ms)",
-         inode->i_ino, elapsed, timeout);
+         "NFS4 ACL cache stale (ino: %lu)", inode->i_ino);
       return BEEGFS_NFS4ACL_CACHE_MISS;
    }
 
    *out_cache = cached_acl;
+   atomic64_inc(&app->nfs4AclCacheHits);
 
    if (cached_acl->status == -ENODATA)
    {
@@ -459,11 +484,17 @@ static int BeeGFSNFS4Acl_cachePopulate(struct inode *inode)
    ssize_t len = BEEGFS_NFS4ACL_MAX_XDR;
    void *buf = NULL;
    size_t xdr_size = 0;
+   CacheStamp stampBefore;
    int rc;
 
    buf = kmalloc(len, GFP_KERNEL);
    if (!buf)
       return -ENOMEM;
+
+   /* Snapshot the inode's CacheObject before the fetch. Any invalidation that arrives while the
+    * getxattr is in flight advances the CacheObject past this snapshot, so the entry we publish
+    * below is correctly seen as stale on the next lookup and refetched. */
+   CacheObject_takeStamp(READ_ONCE(fhgfsInode->co), &stampBefore);
 
    rc = BeeGFSNFS4Acl_fetch(inode, BEEGFS_NFS4ACL_XATTR_NAME, buf, len);
    if (rc == -ENODATA)
@@ -476,6 +507,7 @@ static int BeeGFSNFS4Acl_cachePopulate(struct inode *inode)
 
       newc->acl = NULL;
       newc->status = -ENODATA;
+      newc->stamp = stampBefore;
       Time_setToNow(&newc->cached_at);
 
       oldc = xchg((struct BeeGFSNFS4AclCache **)&fhgfsInode->nfs4_acl_cache, newc);
@@ -535,6 +567,7 @@ static int BeeGFSNFS4Acl_cachePopulate(struct inode *inode)
 
    BeeGFSNFS4AclXdr_free(acl);
    newc->acl = prepared_acl;
+   newc->stamp = stampBefore;
    Time_setToNow(&newc->cached_at);
    newc->status = 0;
 

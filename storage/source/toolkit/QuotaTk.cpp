@@ -1,365 +1,249 @@
-#include <common/storage/quota/Quota.h>
-#include <common/toolkit/UnitTk.h>
-#include <program/Program.h>
-#include "QuotaTk.h"
-
 #include <boost/lexical_cast.hpp>
+#include <common/app/log/Logger.h>
+#include <common/storage/quota/Quota.h>
+#include <common/system/System.h>
+#include <common/toolkit/StringTk.h>
+#include <common/toolkit/UnitTk.h>
+#include <session/ZfsSession.h>
 
-#include <dlfcn.h>
-// xfs/xfs.h includes linux/fs.h, which (sometimes) defines MS_RDONLY.
-// sys/mount.h is the canonical source of MS_RDONLY, but declares it as an enum - which is then
-// broken by linux/fs.h when included after it
+#include <cstdint>
+#include <iterator>
+
 #include <sys/mount.h>
+#include <sys/quota.h>
 #include <xfs/xfs.h>
 #include <xfs/xqm.h>
 
-#define QUOTATK_ZFS_USER_QUOTA          "userused@"
-#define QUOTATK_ZFS_GROUP_QUOTA         "groupused@"
-#define QUOTATK_ZFS_USER_INODE_QUOTA    "userobjused@"
-#define QUOTATK_ZFS_GROUP_INODE_QUOTA   "groupobjused@"
+#include "QuotaTk.h"
+#include "common/storage/StorageErrors.h"
+
 
 /**
- * Get quota data for a single ID and append it to the outQuotaDataList.
+ * Merge one enumerated record (identified by id) into the accumulator, summing size/inodes across
+ * records with the same id (e.g. ZFS reports space and inodes in two separate zfs_userspace passes,
+ * so the same id is merged from both passes).
  *
- * @param id the user or group ID to check
- * @param type the type of the ID user or group, enum QuotaDataType
- * @param blockDevices the QuotaBlockDevice to check
- * @param outQuotaDataList the return list with the quota data
- * @param session a session for all required lib handles if zfs is used, it can be an uninitialized
- *        session, the initialization can be done by this function
- *
- * @return false on error (in which case outData is empty)
+ * Pure zero-usage records are dropped so an id only ends up in the accumulator once it has non-zero
+ * space and/or inodes.
  */
-bool QuotaTk::appendQuotaForID(unsigned id, QuotaDataType type, QuotaBlockDeviceMap* blockDevices,
-   QuotaDataList* outQuotaDataList, ZfsSession* session)
+static void accMergeQuota(QuotaDataMap& acc, unsigned id, QuotaDataType type,
+   uint64_t bytes, uint64_t inodes)
 {
-   QuotaData data(id, type);
-   bool retVal = checkQuota(blockDevices, &data, session);
+   if( (bytes == 0) && (inodes == 0) )
+      return;
 
-   if(retVal && (data.getSize() != 0 || data.getInodes() != 0) )
-      outQuotaDataList->push_back(data);
-
-   return retVal;
+   auto iter = acc.try_emplace(id, QuotaData(id, type)).first;
+   iter->second.forceMergeQuotaDataCounter(bytes, inodes);
 }
 
 /**
- * get quota for the a range of IDs
- *
- * @param blockDevices the QuotaBlockDevice to check
- * @param rangeStart the first ID of the ID range
- * @param rangeEnd the last ID of the ID range
- * @param type the quota data ID type user/group, QuotaDataType_...
- * @param outQuotaDataList the return list with the quota data
- * @param session a session for all required lib handles if zfs is used, it can be an uninitialized
- *        session, the initialization can be done by this function
- *
- * @return false on error (in which case outData is empty)
+ * Maps a quotactl errno to true if it signals "the enumeration syscall is not supported here"
+ * (old kernel or filesystem without the *GETNEXTQUOTA op), as opposed to a hard runtime error.
  */
-bool QuotaTk::requestQuotaForRange(QuotaBlockDeviceMap* blockDevices, unsigned rangeStart,
-   unsigned rangeEnd, QuotaDataType type, QuotaDataList* outQuotaDataList, ZfsSession* session)
-{
-   bool retVal = true;
-
-   for(unsigned id = rangeStart; id <= rangeEnd; id++)
-   {
-      bool errorVal = appendQuotaForID(id, type, blockDevices, outQuotaDataList, session);
-
-      if(!errorVal)
-         retVal = false;
-   }
-
-   return retVal;
+static bool isQuotaNextUnsupportedErrno(int err) {
+   return (err == EINVAL) || (err == ENOSYS) || (err == EOPNOTSUPP);
 }
 
 /**
- * get quota for the a range of IDs
- *
- * @param blockDevices the QuotaBlockDevice to check
- * @param idList the list with the IDs to check
- * @param type the quota data ID type user/group, QuotaDataType_...
- * @param outQuotaDataList the return list with the quota data
- * @param session a session for all required lib handles if zfs is used, it can be an uninitialized
- *        session, the initialization can be done by this function
- *
- * @return false on error (in which case outData is empty)
+ * XFS: walk the quota records in [rangeStart, rangeEnd] with Q_XGETNEXTQUOTA, merging non-zero
+ * entries into result. Records are returned in ascending id order, so enumeration stops as soon as it
+ * passes rangeEnd.
  */
-bool QuotaTk::requestQuotaForList(QuotaBlockDeviceMap* blockDevices, UIntList* idList,
-   QuotaDataType type, QuotaDataList* outQuotaDataList, ZfsSession* session)
+static FhgfsOpsErr enumerateEntriesFromXFS(const QuotaBlockDevice& device, QuotaDataType type,
+   uint32_t rangeStart, uint32_t rangeEnd, uint32_t maxResults, QuotaDataMap& result)
 {
-   bool retVal = true;
+   const int subCmd = (type == QuotaDataType_USER) ? USRQUOTA : GRPQUOTA;
+   const std::string devPath = device.getBlockDevicePath(); // returned by value; keep alive for c_str()
 
-   for(UIntListIter iter = idList->begin(); iter != idList->end(); iter++)
+   for(uint32_t id = rangeStart; ; )
    {
-      bool errorVal = appendQuotaForID(*iter, type, blockDevices, outQuotaDataList, session);
+      fs_disk_quota xfsQuotaData;
 
-      if(!errorVal)
-         retVal = false;
+      if(quotactl(QCMD(Q_XGETNEXTQUOTA, subCmd), devPath.c_str(), id, (caddr_t)&xfsQuotaData) != 0)
+      {
+         const int err = errno;
+
+         if( (err == ENOENT) || (err == ESRCH) )
+            return FhgfsOpsErr_SUCCESS; // no more records
+
+         if(isQuotaNextUnsupportedErrno(err) )
+         {
+            LOG(QUOTA, ERR, "Q_XGETNEXTQUOTA not supported.", ("path", devPath),
+               ("sysErr", System::getErrString(err) ) );
+            return FhgfsOpsErr_NOTSUPP;
+         }
+
+         LOG(QUOTA, ERR, "Q_XGETNEXTQUOTA failed.", ("path", devPath), ("id", id),
+            ("sysErr", System::getErrString(err) ) );
+         return FhgfsOpsErr_INTERNAL;
+      }
+
+      const uint32_t foundID = xfsQuotaData.d_id;
+
+      if(foundID > rangeEnd)
+         return FhgfsOpsErr_SUCCESS; // past the requested range
+
+      const uint64_t bytes = UnitTk::quotaBlockCountToByte(xfsQuotaData.d_bcount,
+         QuotaBlockDeviceFsType_XFS);
+
+      accMergeQuota(result, foundID, type, bytes, xfsQuotaData.d_icount);
+
+      if(result.size() >= maxResults)
+         return FhgfsOpsErr_SUCCESS;
+
+      if(foundID == UINT32_MAX)
+         return FhgfsOpsErr_SUCCESS; // avoid wraparound
+
+      id = foundID + 1;
    }
-
-   return retVal;
 }
 
 /**
- * get QuotaData for the given QuotaData which is initialized with type and ID
- *
- * @param blockDevices the QuotaBlockDevice to check
- * @param outData needs to be initialized with type and ID
- * @param session a session for all required lib handles if zfs is used, it can be an uninitialized
- *        session, the initialization can be done by this function
- *
- * @return false on error (in which case outData is not initialized)
+ * extX: walk the quota records in [rangeStart, rangeEnd] with Q_GETNEXTQUOTA (struct if_nextdqblk),
+ * merging non-zero entries into result.
  */
-bool QuotaTk::checkQuota(QuotaBlockDeviceMap* blockDevices, QuotaData* outData, ZfsSession* session)
+static FhgfsOpsErr enumerateEntriesFromExt(const QuotaBlockDevice& device, QuotaDataType type,
+   uint32_t rangeStart, uint32_t rangeEnd, uint32_t maxResults, QuotaDataMap& result)
 {
-   bool retVal = true;
-   int errorCode = 0;
+   const int subCmd = (type == QuotaDataType_USER) ? USRQUOTA : GRPQUOTA;
+   const std::string devPath = device.getBlockDevicePath();
 
-   dqblk quotaData;                                                  // required for extX
-   fs_disk_quota xfsQuotaData;                                       // required for XFS
-   QuotaData tmpQuotaData(outData->getID(), outData->getType() );    // required for ZFS
-
-   QuotaDataType quotaType = outData->getType();
-
-   for(QuotaBlockDeviceMapIter iter = blockDevices->begin(); iter != blockDevices->end(); iter++)
+   for(uint32_t id = rangeStart; ; )
    {
-      QuotaBlockDeviceFsType fstype = iter->second.getFsType();
-      if(fstype == QuotaBlockDeviceFsType_XFS)
+      struct if_nextdqblk nextQuotaData;
+
+      if(quotactl(QCMD(Q_GETNEXTQUOTA, subCmd), devPath.c_str(), id, (caddr_t)&nextQuotaData) != 0)
       {
-         if(quotaType == QuotaDataType_USER)
-            errorCode = quotactl(QCMD(Q_XGETQUOTA, USRQUOTA),
-               iter->second.getBlockDevicePath().c_str(),
-               outData->getID(), (caddr_t)&xfsQuotaData);
-         else
-         if (quotaType == QuotaDataType_GROUP)
-            errorCode = quotactl(QCMD(Q_XGETQUOTA, GRPQUOTA),
-               iter->second.getBlockDevicePath().c_str(),
-               outData->getID(), (caddr_t)&xfsQuotaData);
-         else
-         {
-            LOG(QUOTA, ERR, "Quota request - useless quota type.",
-                  ("Type", QuotaData::QuotaDataTypeToString(outData->getType())),
-                  ("ID", outData->getID()));
+         const int err = errno;
 
-            return false;
-         }
-      }
-      else
-      if ( (fstype == QuotaBlockDeviceFsType_ZFS) || (fstype == QuotaBlockDeviceFsType_ZFSOLD) )
-      {
-         if(!session->isSessionValid() )
+         if( (err == ENOENT) || (err == ESRCH) )
+            return FhgfsOpsErr_SUCCESS;
+
+         if(isQuotaNextUnsupportedErrno(err) )
          {
-            if(!session->initZfsSession(Program::getApp()->getDlOpenHandleLibZfs() ) )
-               return false;
+            LOG(QUOTA, ERR, "Q_GETNEXTQUOTA not supported.", ("path", devPath),
+               ("sysErr", System::getErrString(err) ) );
+            return FhgfsOpsErr_NOTSUPP;
          }
 
-         if(QuotaTk::requestQuotaFromZFS(&iter->second, iter->first, &tmpQuotaData, session))
-            errorCode = FhgfsOpsErr_SUCCESS;
-         else
-         {
-            LOG(QUOTA, ERR, "Quota request - useless quota type.",
-                  ("Type", QuotaData::QuotaDataTypeToString(outData->getType())),
-                  ("ID", outData->getID()));
-
-            return false;
-         }
-      }
-      else
-      {
-         if(quotaType == QuotaDataType_USER)
-            errorCode = quotactl(QCMD(Q_GETQUOTA, USRQUOTA),
-               iter->second.getBlockDevicePath().c_str(),
-               outData->getID(), (caddr_t)&quotaData);
-         else
-         if (quotaType == QuotaDataType_GROUP)
-            errorCode = quotactl(QCMD(Q_GETQUOTA, GRPQUOTA),
-               iter->second.getBlockDevicePath().c_str(),
-               outData->getID(), (caddr_t)&quotaData);
-         else
-         {
-            LOG(QUOTA, ERR, "Quota request - useless quota type.",
-                  ("Type", QuotaData::QuotaDataTypeToString(outData->getType())),
-                  ("ID", outData->getID()));
-
-            return false;
-         }
+         LOG(QUOTA, ERR, "Q_GETNEXTQUOTA failed.", ("path", devPath), ("id", id),
+            ("sysErr", System::getErrString(err) ) );
+         return FhgfsOpsErr_INTERNAL;
       }
 
-      if (errorCode != 0)
+      const uint32_t foundID = nextQuotaData.dqb_id;
+
+      if(foundID > rangeEnd)
+         return FhgfsOpsErr_SUCCESS; // past the requested range
+
+      if( (nextQuotaData.dqb_valid & QIF_USAGE) != 0)
       {
-         errorCode = errno;
+         const uint64_t bytes = UnitTk::quotaBlockCountToByte(nextQuotaData.dqb_curspace,
+            QuotaBlockDeviceFsType_EXTX);
 
-         // ignore error if no quota for user found (ESRCH) , especially for XFS (ENOENT)
-         if( (errorCode != ESRCH) &&
-            !((iter->second.getFsType() == QuotaBlockDeviceFsType_XFS) && (errorCode == ENOENT) ) )
-         {
-            LOG(QUOTA, ERR, "Quota request - quotactl failed.",
-               ("Type", QuotaData::QuotaDataTypeToString(outData->getType())),
-               ("ID", outData->getID()),
-               ("sysErr", System::getErrString(errorCode)),
-               ("fstype", boost::lexical_cast<std::string>(iter->second.getFsType())));
-
-            return false;
-         }
-
-         continue;
+         accMergeQuota(result, foundID, type, bytes, nextQuotaData.dqb_curinodes);
       }
 
-      if(fstype == QuotaBlockDeviceFsType_XFS)
-      {
-         uint64_t blocks = UnitTk::quotaBlockCountToByte(xfsQuotaData.d_bcount,
-            iter->second.getFsType() );
-         outData->forceMergeQuotaDataCounter(blocks, xfsQuotaData.d_icount);
-      }
-      else
-      if ( (fstype == QuotaBlockDeviceFsType_ZFS) || (fstype == QuotaBlockDeviceFsType_ZFSOLD) )
-      {
-         if(tmpQuotaData.isValid() )
-         {
-            uint64_t blocks = UnitTk::quotaBlockCountToByte(tmpQuotaData.getSize(),
-               iter->second.getFsType() );
-            outData->forceMergeQuotaDataCounter(blocks, tmpQuotaData.getInodes() );
-            tmpQuotaData.setIsValid(false);
-         }
-         else
-         {
-            // set return value to false, but do not abort the quota request from the other targets,
-            // maybe the other targets returns valid values
-            LOG(QUOTA, ERR, "Quota request - values not valid.",
-                  ("Type", QuotaData::QuotaDataTypeToString(outData->getType())),
-                  ("ID", outData->getID()));
+      if(result.size() >= maxResults)
+         return FhgfsOpsErr_SUCCESS;
 
-            retVal = false;
-         }
-      }
-      else
-      {
-         if((quotaData.dqb_valid & QIF_USAGE) != 0)
-         {
-            uint64_t blocks = UnitTk::quotaBlockCountToByte(quotaData.dqb_curspace,
-               iter->second.getFsType());
+      if(foundID == UINT32_MAX)
+         return FhgfsOpsErr_SUCCESS;
 
-            outData->forceMergeQuotaDataCounter(blocks, quotaData.dqb_curinodes);
-         }
-         else
-         {
-            // set return value to false, but do not abort the quota request from the other targets,
-            // maybe the other targets returns valid values
-            LOG(QUOTA, ERR, "Quota request - values not valid.",
-                  ("Type", QuotaData::QuotaDataTypeToString(outData->getType())),
-                  ("ID", outData->getID()));
-
-            retVal = false;
-         }
-      }
+      id = foundID + 1;
    }
+}
 
-   return retVal;
+namespace {
+struct ZfsUserspaceContext
+{
+   QuotaDataMap* result;
+   const QuotaDataType type;
+   const bool inodes; // true: value is an inode count, false: value is a byte size
+   const uint32_t rangeStart;
+   const uint32_t rangeEnd;
+};
+}
+
+static int zfsUserspaceCallback(void* arg, const char* domain, uint32_t rid, uint64_t value)
+{
+   // POSIX IDs only; skip SMB/idmap SID entries (which carry a non-empty domain)
+   if(domain && (domain[0] != '\0') )
+      return 0;
+
+   ZfsUserspaceContext* ctx = static_cast<ZfsUserspaceContext*>(arg);
+
+   // zfs_userspace has no server-side id filter, so honor the requested range here
+   if( (rid < ctx->rangeStart) || (rid > ctx->rangeEnd) )
+      return 0;
+
+   if(ctx->inodes)
+      accMergeQuota(*ctx->result, rid, ctx->type, 0, value);
+   else
+      accMergeQuota(*ctx->result, rid, ctx->type, value, 0);
+
+   return 0;
 }
 
 /**
- * initialize the lib zfs
- *
- * @param dlHandle the handle from dlopen to the libzfs
- * @return the libzfs handle (libzfs_handle_t*), which is required for all libzfs calls
+ * ZFS: enumerate the IDs with usage in [rangeStart, rangeEnd] via zfs_userspace (one pass for space,
+ * one for inodes), merging into result. Returns NOTSUPP if libzfs is unavailable or (on a libzfs far
+ * older than anything we support) lacks zfs_userspace.
  */
-void* QuotaTk::initLibZfs(void* dlHandle)
+static FhgfsOpsErr enumerateEntriesFromZFS(const QuotaBlockDevice& device, uint16_t targetNumID,
+   QuotaDataType type, uint32_t rangeStart, uint32_t rangeEnd, uint32_t maxResults, QuotaDataMap& result)
 {
-   App* app = Program::getApp();
-
-   char* dlErrorString;
-   void* (*libzfs_init)();
-
-   libzfs_init = (void* (*)())dlsym(dlHandle, "libzfs_init");
-   if ( (dlErrorString = dlerror() ) != NULL)
-   {
-      LOG(QUOTA, ERR, "Error during dynamic load of function libzfs_init.", dlErrorString);
-      app->setLibZfsErrorReported(true);
-      return NULL;
-   }
-
-   void* libZfsHandle = (*libzfs_init)();
-   if(!libZfsHandle)
-   {
-      LOG(QUOTA, ERR, "Error during create of libzfs_handle_t.");
-      app->setLibZfsErrorReported(true);
-      return NULL;
-   }
-
-   return libZfsHandle;
-}
-
-/**
- * uninitialize the lib zfs
- *
- * @param dlHandle the handle from dlopen to the libzfs
- * @param libZfsHandle the libzfs handle (libzfs_handle_t*) to the libzfs handle (libzfs_handle_t*)
- * @return false in case of error
- */
-bool QuotaTk::uninitLibZfs(void* dlHandle, void* libZfsHandle)
-{
-   App* app = Program::getApp();
-
-   if( (!dlHandle) || (!libZfsHandle) )
-      return true;
-
-   void (*libzfs_fini)(void*);
-   char* dlErrorString;
-
-   libzfs_fini = (void (*)(void*))dlsym(dlHandle, "libzfs_fini");
-   if ( (dlErrorString = dlerror() ) != NULL)
-   {
-      LOG(QUOTA, ERR, "Error during dynamic load of function libzfs_fini.", dlErrorString);
-      app->setLibZfsErrorReported(true);
-      return false;
-   }
-
-   (*libzfs_fini)(libZfsHandle);
-
-   libZfsHandle = NULL;
-
-   return true;
-}
-
-/**
- * checks if all required functions of the installed libzfs are available
- *
- * @param blockDevice a QuotaBlockDevice for a test the get quota workflow
- * @param targetNumID the targetNumID of the storage target
- * @return true if all function pointers are available, false if a error occurred
- */
-bool QuotaTk::checkRequiredLibZfsFunctions(QuotaBlockDevice* blockDevice, uint16_t targetNumID)
-{
-   App* app = Program::getApp();
-
    ZfsSession session;
 
-   // check if all function names in the lib available
-   if(!session.initZfsSession(app->getDlOpenHandleLibZfs() ) )
+   if(!session.initZfsSession() )
    {
-      if(!app->getConfig()->getQuotaDisableZfsSupport() )
-         LOG(QUOTA, ERR, "Cannot initialize libzfs. "
-            "The quota system for all zfs blockdevices/pools on this machine won't work.");
-
-      return false;
+      LOG(QUOTA, ERR, "Could not initialize libzfs session; quota ID enumeration is not "
+         "available for ZFS. Please make sure the ZFS runtime library (libzfs) is installed.");
+      return FhgfsOpsErr_NOTSUPP;
    }
 
-   // check if the signature of all function pointers are compatible
-   QuotaData quotaData(0, QuotaDataType_USER); // test request for user root
-   if (!requestQuotaFromZFS(blockDevice, targetNumID, &quotaData, &session))
-   {  // quota update failed; try to get quota without inode quota (only supported on zfs >= 0.7.4)
-      // i.e. set the fsType to QuotaBlockDeviceFsType_ZFSOLD and try again
-      // if it still doesn't work, libzfs is not compatible at all, if it works now we fall back to
-      // quota without inode quota
-      blockDevice->setFsType(QuotaBlockDeviceFsType_ZFSOLD);
-      if (!requestQuotaFromZFS(blockDevice, targetNumID, &quotaData, &session))
-         return false;
+   const LibZfs& lib = LibZfs::get();
+
+   if(!lib.zfs_userspace)
+   {
+      LOG(QUOTA, ERR, "libzfs does not provide zfs_userspace; quota ID enumeration is not "
+         "supported for ZFS.");
+      return FhgfsOpsErr_NOTSUPP;
    }
 
-   // check function pointers which are required in case of errors happens
-   std::string errorDec( (*session.libzfs_error_description)(session.getlibZfsHandle() ) );
-   std::string errorAct( (*session.libzfs_error_action)(session.getlibZfsHandle() ) );
+   void* zfsHandle = session.getZfsDeviceHandle(targetNumID, device.getBlockDevicePath() );
+   if(!zfsHandle)
+      return FhgfsOpsErr_INTERNAL;
 
-   return true;
+   ZfsUserspaceContext sizeCtx = { &result, type, false, rangeStart, rangeEnd };
+   const int usedProp = (type == QuotaDataType_USER) ?
+      ZFSSESSION_ZFS_PROP_USERUSED : ZFSSESSION_ZFS_PROP_GROUPUSED;
+
+   if(lib.zfs_userspace(zfsHandle, usedProp, zfsUserspaceCallback, &sizeCtx) != 0)
+   {
+      LOG(QUOTA, ERR, "zfs_userspace (used space) failed.",
+         ("ErrorDescription", lib.libzfs_error_description(session.getlibZfsHandle())));
+      return FhgfsOpsErr_INTERNAL;
+   }
+
+   ZfsUserspaceContext inodeCtx = { &result, type, true, rangeStart, rangeEnd };
+   const int objProp = (type == QuotaDataType_USER) ?
+      ZFSSESSION_ZFS_PROP_USEROBJUSED : ZFSSESSION_ZFS_PROP_GROUPOBJUSED;
+
+   if(lib.zfs_userspace(zfsHandle, objProp, zfsUserspaceCallback, &inodeCtx) != 0)
+   {
+      LOG(QUOTA, ERR, "zfs_userspace (used inodes) failed. Inode/object quota requires zfs >= 0.7.4.",
+         ("ErrorDescription",
+            lib.libzfs_error_description(session.getlibZfsHandle())));
+      return FhgfsOpsErr_INTERNAL;
+   }
+
+   // zfs_userspace enumerates in no particular order, so the cap can only be applied after the
+   // enumeration. The map is sorted by id, so this keeps the lowest ids of the range.
+   if(result.size() > maxResults)
+      result.erase(std::next(result.begin(), maxResults), result.end());
+
+   return FhgfsOpsErr_SUCCESS;
 }
 
 /**
@@ -372,7 +256,7 @@ bool QuotaTk::checkRequiredLibZfsFunctions(QuotaBlockDevice* blockDevice, uint16
  *        session, the initialization can be done by this function
  * @return false on error (in which case outData is not initialized)
  */
-bool QuotaTk::requestQuotaFromZFS(QuotaBlockDevice* blockDevice, uint16_t targetNumID,
+static bool queryEntryFromZFS(const QuotaBlockDevice& blockDevice, uint16_t targetNumID,
    QuotaData* outData, ZfsSession* session)
 {
    if(!session->isSessionValid() )
@@ -381,7 +265,9 @@ bool QuotaTk::requestQuotaFromZFS(QuotaBlockDevice* blockDevice, uint16_t target
       return false;
    }
 
-   void* zfsHandle = session->getZfsDeviceHandle(targetNumID, blockDevice->getBlockDevicePath() );
+   const LibZfs& lib = LibZfs::get();
+
+   void* zfsHandle = session->getZfsDeviceHandle(targetNumID, blockDevice.getBlockDevicePath() );
    if(!zfsHandle)
       return false;
 
@@ -393,38 +279,240 @@ bool QuotaTk::requestQuotaFromZFS(QuotaBlockDevice* blockDevice, uint16_t target
 
    if(outData->getType() == QuotaDataType_USER)
    {
-      sizeProp = QUOTATK_ZFS_USER_QUOTA + StringTk::uintToStr(outData->getID());
-      inodeProp = QUOTATK_ZFS_USER_INODE_QUOTA + StringTk::uintToStr(outData->getID());
+      sizeProp = "userused@" + StringTk::uintToStr(outData->getID());
+      inodeProp = "userobjused@" + StringTk::uintToStr(outData->getID());
    }
    else
    {
-      sizeProp = QUOTATK_ZFS_GROUP_QUOTA + StringTk::uintToStr(outData->getID());
-      inodeProp = QUOTATK_ZFS_GROUP_INODE_QUOTA + StringTk::uintToStr(outData->getID());
+      sizeProp = "groupused@" + StringTk::uintToStr(outData->getID());
+      inodeProp = "groupobjused@" + StringTk::uintToStr(outData->getID());
    }
 
-   if ((*session->zfs_prop_get_userquota_int)(zfsHandle, sizeProp.c_str(), &usedSizeValue))
+   if ((*lib.zfs_prop_get_userquota_int)(zfsHandle, sizeProp.c_str(), &usedSizeValue))
    {
       LOG(QUOTA, ERR, "Error during request quota data.",
-            ("ErrorAction", (*session->libzfs_error_action)(session->getlibZfsHandle())),
-            ("ErrorDescription", (*session->libzfs_error_description)(session->getlibZfsHandle()))
+            ("ErrorAction", (*lib.libzfs_error_action)(session->getlibZfsHandle())),
+            ("ErrorDescription", (*lib.libzfs_error_description)(session->getlibZfsHandle()))
          );
       return false;
    }
 
-    if (blockDevice->getFsType() != QuotaBlockDeviceFsType_ZFSOLD) // no inode support on zfs<=0.7.4
-    {
-       if ((*session->zfs_prop_get_userquota_int)(zfsHandle, inodeProp.c_str(), &usedInodesValue))
-       {
-           // could not read inode quota (which is only supported since zfs 0.7.4)
-           // log the error and set 0 as inode quota
-          LOG(QUOTA, ERR, "Inode quota could not be requested. Please note that inode quota on"
-                " ZFS is not supported for zfs versions prior to 0.7.4.",
-                ("ZFS Error", (*session->libzfs_error_description)(session->getlibZfsHandle())));
-           return false;
-       }
-    }
+   if ((*lib.zfs_prop_get_userquota_int)(zfsHandle, inodeProp.c_str(), &usedInodesValue))
+   {
+      LOG(QUOTA, ERR, "Inode quota could not be requested. Inode quota on ZFS requires zfs >= 0.7.4.",
+            ("ZFS Error", (*lib.libzfs_error_description)(session->getlibZfsHandle())));
+      return false;
+   }
 
    outData->setQuotaData(usedSizeValue, usedInodesValue);
 
    return true;
+}
+
+
+/**
+ * get QuotaData for the given QuotaData which is initialized with type and ID
+ *
+ * @param device the QuotaBlockDevice to check
+ * @param targetID the targetNumID of the storage target
+ * @param outData needs to be initialized with type and ID
+ * @param session a session for all required lib handles if zfs is used, it can be an uninitialized
+ *        session, the initialization can be done by this function
+ *
+ * @return false on error (in which case outData is not initialized)
+ */
+static FhgfsOpsErr queryEntry(const QuotaBlockDevice& device, uint16_t targetID, QuotaData* outData,
+   ZfsSession* session)
+{
+   int errorCode = 0;
+
+   dqblk quotaData;                                                  // required for extX
+   fs_disk_quota xfsQuotaData;                                       // required for XFS
+   QuotaData tmpQuotaData(outData->getID(), outData->getType() );    // required for ZFS
+
+   QuotaDataType quotaType = outData->getType();
+
+   if( (quotaType != QuotaDataType_USER) && (quotaType != QuotaDataType_GROUP) )
+   {
+      LOG(QUOTA, ERR, "Quota request - invalid quota type.",
+            ("Type", QuotaData::QuotaDataTypeToString(outData->getType())),
+            ("ID", outData->getID()));
+
+      return FhgfsOpsErr_INTERNAL;
+   }
+
+   const int subCmd = (quotaType == QuotaDataType_USER) ? USRQUOTA : GRPQUOTA;
+
+   QuotaBlockDeviceFsType fstype = device.getFsType();
+   if(fstype == QuotaBlockDeviceFsType_XFS)
+   {
+      errorCode = quotactl(QCMD(Q_XGETQUOTA, subCmd), device.getBlockDevicePath().c_str(),
+         outData->getID(), (caddr_t)&xfsQuotaData);
+   }
+   else
+   if (fstype == QuotaBlockDeviceFsType_ZFS)
+   {
+      if(!session->isSessionValid() )
+      {
+         if(!session->initZfsSession() )
+            return FhgfsOpsErr_INTERNAL;
+      }
+
+      if(!queryEntryFromZFS(device, targetID, &tmpQuotaData, session))
+      {
+         LOG(QUOTA, ERR, "Quota request - ZFS query failed.",
+               ("Type", QuotaData::QuotaDataTypeToString(outData->getType())),
+               ("ID", outData->getID()));
+
+         return FhgfsOpsErr_INTERNAL;
+      }
+   }
+   else
+   {
+      errorCode = quotactl(QCMD(Q_GETQUOTA, subCmd), device.getBlockDevicePath().c_str(),
+         outData->getID(), (caddr_t)&quotaData);
+   }
+
+   if (errorCode != 0)
+   {
+      errorCode = errno;
+
+      // ignore error if no quota for user found (ESRCH) , especially for XFS (ENOENT)
+      if((errorCode != ESRCH) &&
+         !((device.getFsType() == QuotaBlockDeviceFsType_XFS) && (errorCode == ENOENT)))
+      {
+         LOG(QUOTA, ERR, "Quota request - quotactl failed.",
+            ("Type", QuotaData::QuotaDataTypeToString(outData->getType())),
+            ("ID", outData->getID()),
+            ("sysErr", System::getErrString(errorCode)),
+            ("fstype", boost::lexical_cast<std::string>(device.getFsType())));
+
+         return FhgfsOpsErrTk::fromSysErr(errorCode);
+      }
+
+      return FhgfsOpsErr_SUCCESS;
+   }
+
+   if(fstype == QuotaBlockDeviceFsType_XFS)
+   {
+      uint64_t blocks = UnitTk::quotaBlockCountToByte(xfsQuotaData.d_bcount,
+         device.getFsType() );
+      outData->forceMergeQuotaDataCounter(blocks, xfsQuotaData.d_icount);
+   }
+   else
+   if (fstype == QuotaBlockDeviceFsType_ZFS)
+   {
+      if(tmpQuotaData.isValid() )
+      {
+         uint64_t blocks = UnitTk::quotaBlockCountToByte(tmpQuotaData.getSize(),
+            device.getFsType() );
+         outData->forceMergeQuotaDataCounter(blocks, tmpQuotaData.getInodes() );
+         tmpQuotaData.setIsValid(false);
+      }
+      else
+      {
+         LOG(QUOTA, ERR, "Quota request - values not valid.",
+               ("Type", QuotaData::QuotaDataTypeToString(outData->getType())),
+               ("ID", outData->getID()));
+
+         return FhgfsOpsErr_INTERNAL;
+      }
+   }
+   else
+   {
+      if((quotaData.dqb_valid & QIF_USAGE) != 0)
+      {
+         uint64_t blocks = UnitTk::quotaBlockCountToByte(quotaData.dqb_curspace,
+            device.getFsType());
+
+         outData->forceMergeQuotaDataCounter(blocks, quotaData.dqb_curinodes);
+      }
+      else
+      {
+         LOG(QUOTA, ERR, "Quota request - values not valid.",
+               ("Type", QuotaData::QuotaDataTypeToString(outData->getType())),
+               ("ID", outData->getID()));
+
+         return FhgfsOpsErr_INTERNAL;
+      }
+   }
+
+   return FhgfsOpsErr_SUCCESS;
+}
+
+// Get quota for a range of IDs by enumerating only the IDs that actually have a quota record
+// in [rangeStart, rangeEnd].
+//
+// Uses different library calls depending on the fs on device.
+//
+// Returns SUCCESS on a completed enumeration up to maxResults, NOTSUPP if an enumeration primitive
+// is unavailable, INTERNAL on other unexpected errors.
+FhgfsOpsErr QuotaTk::queryEntriesInRange(const QuotaBlockDevice& device, uint16_t targetID, unsigned rangeStart,
+   unsigned rangeEnd, unsigned maxResults, QuotaDataType type, QuotaDataMap& outQuotaData) {
+
+   if((type != QuotaDataType_USER) && (type != QuotaDataType_GROUP)) {
+      LOG(QUOTA, ERR, "Quota range request - invalid quota type.",
+         ("Type", QuotaData::QuotaDataTypeToString(type) ) );
+      return FhgfsOpsErr_INTERNAL;
+   }
+
+   if(rangeStart > rangeEnd) {
+      LOG(QUOTA, ERR, "Quota range request - start ID greater than end ID.",
+         ("rangeStart", rangeStart), ("rangeEnd", rangeEnd) );
+      return FhgfsOpsErr_INTERNAL;
+   }
+
+   FhgfsOpsErr enumRes;
+   switch(device.getFsType()) {
+      case QuotaBlockDeviceFsType_XFS:
+         enumRes = enumerateEntriesFromXFS(device, type, rangeStart, rangeEnd, maxResults, outQuotaData);
+         break;
+
+      case QuotaBlockDeviceFsType_EXTX:
+         enumRes = enumerateEntriesFromExt(device, type, rangeStart, rangeEnd, maxResults, outQuotaData);
+         break;
+
+      case QuotaBlockDeviceFsType_ZFS:
+         enumRes = enumerateEntriesFromZFS(device, targetID, type, rangeStart, rangeEnd, maxResults,
+            outQuotaData);
+         break;
+
+      default:
+         LOG(QUOTA, ERR, "Quota ID enumeration - unknown filesystem type.");
+         return FhgfsOpsErr_NOTSUPP;
+   }
+
+
+   if(enumRes != FhgfsOpsErr_SUCCESS) {
+      LOG(QUOTA, ERR, "Quota range request - enumeration failed", ("targetNumID", targetID) );
+      return enumRes;
+   }
+
+   return FhgfsOpsErr_SUCCESS;
+}
+
+/**
+ * Get quota for the given IDs, one quotactl() (or ZFS property lookup) per ID. IDs without any
+ * usage are omitted from the result, IDs listed more than once are reported once.
+ */
+FhgfsOpsErr QuotaTk::queryEntriesInList(const QuotaBlockDevice &device, uint16_t targetID, QuotaDataType type,
+   const UIntList &quotaIDs, QuotaDataMap& out) {
+   ZfsSession session;
+
+   for(const auto& id : quotaIDs) {
+      if(out.count(id))
+         continue;
+
+      QuotaData data(id, type);
+
+      auto res = queryEntry(device, targetID, &data, &session);
+      if(res != FhgfsOpsErr_SUCCESS) {
+         return res;
+      }
+
+      if(data.getSize() != 0 || data.getInodes() != 0)
+         out.emplace(id, data);
+   }
+
+   return FhgfsOpsErr_SUCCESS;
 }

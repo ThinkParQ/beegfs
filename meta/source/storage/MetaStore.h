@@ -7,7 +7,6 @@
 #include <common/storage/StorageDefinitions.h>
 #include <common/storage/StorageErrors.h>
 #include <common/storage/EntryInfo.h>
-#include <common/threading/SafeRWLock.h>
 #include <common/threading/Atomics.h>
 #include <common/toolkit/FsckTk.h>
 #include <common/Common.h>
@@ -17,7 +16,7 @@
 #include <session/EntryLock.h>
 
 #include "DirEntry.h"
-#include "InodeDirStore.h"
+#include "ShardedInodeDirStore.h"
 #include "InodeFileStore.h"
 #include "MetadataEx.h"
 #include "MetaFileHandle.h"
@@ -123,7 +122,7 @@ class MetaStore
       
 
    private:
-      InodeDirStore dirStore;
+      ShardedInodeDirStore dirStore;
 
       /* We need to avoid to use that one, as it is a global store, with possible lots of entries.
        * So access to the map is slow and inserting entries blocks the entire MetaStore */

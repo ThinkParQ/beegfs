@@ -4,8 +4,6 @@
 #include <common/fsck/FsckFsID.h>
 #include <database/EntryID.h>
 
-#include <boost/tuple/tuple.hpp>
-#include <boost/tuple/tuple_comparison.hpp>
 
 namespace db {
 
@@ -19,7 +17,7 @@ struct FsID {
 
    uint64_t isBuddyMirrored:1;  /* 48 */
 
-   typedef boost::tuple<EntryID, EntryID, uint32_t, int32_t, uint32_t> KeyType;
+   typedef std::tuple<EntryID, EntryID, uint32_t, int32_t, uint32_t> KeyType;
 
    KeyType pkey() const
    {

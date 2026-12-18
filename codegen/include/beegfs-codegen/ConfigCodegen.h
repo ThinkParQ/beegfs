@@ -36,5 +36,5 @@ struct ConfigFieldsGenerator
    }
 };
 
-void generate_config_sources(ConfigFieldsGenerator *fields, const char *dirpath, const char *classname);
+void generate_config_sources(ConfigFieldsGenerator *fields, const char *header_path, const char *def_path, const char *classname);
 

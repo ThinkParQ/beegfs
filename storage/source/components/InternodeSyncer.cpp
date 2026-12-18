@@ -22,7 +22,6 @@
 #include <common/toolkit/ZipIterator.h>
 #include <common/nodes/NodeStore.h>
 #include <common/nodes/TargetCapacityPools.h>
-#include <net/msghelpers/MsgHelperIO.h>
 #include <program/Program.h>
 
 #include "InternodeSyncer.h"
@@ -831,8 +830,6 @@ bool InternodeSyncer::downloadAndSyncNodes()
 
    { // clients
       std::vector<NodeHandle> clientsList;
-      StringList addedClients;
-      StringList removedClients;
 
       bool clientsRes = NodesTk::downloadNodes(*mgmtNode, NODETYPE_Client, clientsList, true);
       if(!clientsRes)
@@ -1195,7 +1192,7 @@ bool InternodeSyncer::downloadAllExceededQuotaLists(uint16_t targetId)
       retVal = false;
    }
 
-   if (downloadExceededQuotaList(targetId, QuotaDataType_USER, QuotaLimitType_INODE,
+   if (downloadExceededQuotaList(targetId, QuotaDataType_GROUP, QuotaLimitType_INODE,
       &tmpExceededGIDsInode, error))
    {
       exceededQuotaStore->updateExceededQuota(&tmpExceededGIDsInode, QuotaDataType_GROUP,

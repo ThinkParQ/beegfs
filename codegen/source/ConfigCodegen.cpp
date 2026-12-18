@@ -376,15 +376,12 @@ static void write_config_table(FileUpdater *fu, const char *classname,
 }
 
 void generate_config_sources(ConfigFieldsGenerator *fields,
-      const char *dirpath, const char *classname)
+      const char *header_path, const char* def_path, const char *classname)
 {
    CfgDef const *defs = fields->cfgDefs.data();
    size_t count = fields->cfgDefs.size();
 
-   std::string header_path = std::string(dirpath) + "/" + classname + ".h";
-   std::string def_path = std::string(dirpath) + "/" + classname + ".inc";
-
-   std::filesystem::create_directories(dirpath);
+   std::filesystem::create_directories(std::filesystem::path(header_path).remove_filename());
 
    {
       FileUpdater file_updater(header_path);
@@ -411,7 +408,8 @@ void generate_config_sources(ConfigFieldsGenerator *fields,
       FileUpdater *fu = &file_updater;
 
       // quoted: the header is this file's sibling, so it is found without -I
-      fu_printf_line(fu, "#include \"%s.h\"", classname);
+      fu_printf_line(fu, "#include \"%s\"",
+            std::filesystem::path(header_path).filename().string().c_str());
 
       write_config_table(fu, classname, defs, count);
 

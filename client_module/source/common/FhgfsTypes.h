@@ -18,6 +18,12 @@ struct fhgfs_stat
    Time mtime;
    Time ctime; // attrib change time (not creation time)
    unsigned int metaVersion;
+   // InvalWatch version of this metadata, 0 if unknown/unversioned.
+   // Filled during response unpack, not part of statData disk format.
+   uint64_t invalVersion;
+   // BeeCacheSession_currentEpoch() taken before the RPC carrying this metadata was sent.
+   // not part statData disk format, needed for reigstering session change during RPC flight. 
+   uint64_t sessionEpoch;
 };
 typedef struct fhgfs_stat fhgfs_stat;
 

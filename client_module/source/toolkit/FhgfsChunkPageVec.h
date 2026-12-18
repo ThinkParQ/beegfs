@@ -51,8 +51,8 @@ static inline size_t FhgfsChunkPageVec_getRemainingDataSize(FhgfsChunkPageVec* t
 static inline unsigned _FhgfsChunkPageVec_getChunkPageOffset(FhgfsChunkPageVec* this,
    pgoff_t index);
 
-extern void FhgfsChunkPageVec_iterateAllHandleWritePages(FhgfsChunkPageVec* this, int writeRes);
-extern void FhgfsChunkPageVec_iterateAllHandleReadErr(FhgfsChunkPageVec* this);
+void FhgfsChunkPageVec_iterateAllHandleWritePages(FhgfsChunkPageVec* this, int writeRes);
+void FhgfsChunkPageVec_iterateAllHandleReadErr(FhgfsChunkPageVec* this);
 
 
 

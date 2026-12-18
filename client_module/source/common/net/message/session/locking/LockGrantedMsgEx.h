@@ -15,8 +15,8 @@ typedef struct LockGrantedMsgEx LockGrantedMsgEx;
 static inline void LockGrantedMsgEx_init(LockGrantedMsgEx* this);
 
 // virtual functions
-extern bool LockGrantedMsgEx_deserializePayload(NetMessage* this, DeserializeCtx* ctx);
-extern bool __LockGrantedMsgEx_processIncoming(NetMessage* this, struct App* app,
+bool LockGrantedMsgEx_deserializePayload(NetMessage* this, DeserializeCtx* ctx);
+bool __LockGrantedMsgEx_processIncoming(NetMessage* this, struct App* app,
    struct sockaddr_in6* fromAddr, struct Socket* sock, char* respBuf, size_t bufLen);
 
 // getters & setters

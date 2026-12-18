@@ -1,3 +1,4 @@
+#include <common/threading/RWLockGuard.h>
 #include <app/App.h>
 #include <storage/MetaStore.h>
 #include <program/Program.h>
@@ -33,6 +34,15 @@ void ChunkBalancerMetaSlave::syncLoop()
       if ((copyCandidates->isFilesEmpty()))
          continue;
 
+      // hold off locking more inodes while storage is still busy with the ones already locked,
+      // otherwise locks time out while their chunks wait in the storage queue
+      if (inodeLockStore->getNumLockedInodes(LockOperationType::CHUNK_REBALANCING)
+            >= CHUNKBALANCER_MAX_LOCKED_INODES)
+      {
+         waitForSelfTerminateOrder(100);
+         continue;
+      }
+
       copyCandidates->fetch(candidate, this);  //fetch information on chunk to be copied
       if (unlikely(candidate.getTargetID() == 0)) // ignore targetID 0
          continue;
@@ -60,7 +70,7 @@ void ChunkBalancerMetaSlave::syncLoop()
          continue;
       }
       { //Metastore lock scope, will release lock on Metastore automatically when scope ends
-         UniqueRWLock lock(metaStore->rwlock, SafeRWLock_WRITE); // Write LOCK Metastore until we add inode to GlobalInodeLockStore
+         RWLockGuard lock(metaStore->rwlock, SafeRWLock_WRITE); // Write LOCK Metastore until we add inode to GlobalInodeLockStore
 
          FhgfsOpsErr unlinkableRes = metaStore->isFileUnlinkable(*subDir, entryInfo);
          if (unlinkableRes)
@@ -79,7 +89,7 @@ void ChunkBalancerMetaSlave::syncLoop()
             + std::to_string(idType));
 
          FhgfsOpsErr lockRes = inodeLockStore->insertFileInode(entryInfo, fileEvent, true,
-                                                               LockOperationType::CHUNK_REBALANCING);
+               LockOperationType::CHUNK_REBALANCING, localTargetID, destinationID);
          if (lockRes != FhgfsOpsErr_SUCCESS)
          {
             LogContext(logContext).log(LogTopic_CHUNKBALANCING, Log_WARNING,

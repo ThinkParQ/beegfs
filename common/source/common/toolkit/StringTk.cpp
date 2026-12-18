@@ -1,6 +1,8 @@
 #include "StringTk.h"
 #include "Random.h"
 
+#include <cctype>
+
 std::string StringTk::trim(const std::string s)
 {
    ssize_t sLength = s.length();
@@ -184,16 +186,6 @@ unsigned StringTk::strHexToUInt(const char* s)
    return retVal;
 }
 
-unsigned StringTk::strOctalToUInt(const char* s)
-{
-   unsigned retVal = 0;
-
-   sscanf(s, "%o", &retVal); // NOLINT users depend on shady error behaviour
-
-   return retVal;
-}
-
-
 int64_t StringTk::strToInt64(const char* s)
 {
    return atoll(s); // NOLINT users depend on shady error behaviour
@@ -221,6 +213,20 @@ bool StringTk::strToBool(const char* s)
        !strcasecmp(s, "on") ||
        !strcasecmp(s, "yes") ||
        !strcasecmp(s, "true");
+}
+
+std::string StringTk::strToUpper(std::string s)
+{
+    std::transform(s.begin(), s.end(), s.begin(),
+       [](unsigned char c) { return std::toupper(c); });
+    return s;
+}
+    
+std::string StringTk::strToLower(std::string s)
+{
+   std::transform(s.begin(), s.end(), s.begin(),
+      [](unsigned char c) { return std::tolower(c); });
+   return s;
 }
 
 std::string StringTk::intToStr(int a)
@@ -296,49 +302,6 @@ std::string StringTk::doubleToStr(double a, int precision)
    snprintf(aStr, 32, "%.*lf", precision, a);
 
    return aStr;
-}
-
-std::string StringTk::timespanToStr(int64_t timespan_seconds)
-{
-	int seconds = 0;
-	int minutes = 0;
-	int hours = 0;
-	int days = 0;
-
-	std::string outStr;
-
-	if (timespan_seconds >= 60)
-	{
-	  minutes = (int)(timespan_seconds/60);
-	  seconds = seconds % 60;
-	}
-	else
-	{
-		seconds = timespan_seconds;
-	}
-
-
-	outStr += intToStr(seconds) + " seconds";
-
-
-	if (minutes >= 60)
-	{
-	  hours = (int)(minutes/60);
-	  minutes = minutes % 60;
-	}
-
-   outStr.insert(0, intToStr(minutes) + " minutes, ");
-
-
-	if (hours >= 24)
-	{
-	  days = (int)(hours/24);
-	  hours = hours % 24;
-	}
-
-   outStr.insert(0, intToStr(hours) + " hours, ");
-   outStr.insert(0, intToStr(days) + " days, ");
-   return outStr;
 }
 
 std::string StringTk::uint16VecToStr(const UInt16Vector* vec)

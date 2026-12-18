@@ -52,10 +52,45 @@ struct RenameV2Locks
    }
 };
 
+// PostOpResponseState for the source directory, plus the target directory's when that is a different
+// directory on this meta.
+class RenameV2ResponseState : public PostOpResponseState<RenameRespMsg, NETMSGTYPE_Rename>
+{
+   typedef PostOpResponseState<RenameRespMsg, NETMSGTYPE_Rename> BaseType;
+
+   public:
+      using BaseType::BaseType;
+
+      void sendResponse(NetMessage::ResponseContext& ctx) override
+      {
+         if (!toDirPostOpStat)
+         {
+            BaseType::sendResponse(ctx);
+            return;
+         }
+
+         RenameRespMsg resp(this->getResult());
+         if (postOpStat)
+            resp.addPostOpStat(cacheMeta, *postOpStat);
+         resp.addToDirPostOpStat(toDirCacheMeta, *toDirPostOpStat);
+         ctx.sendResponse(resp);
+      }
+
+      void setToDirPostOpStat(const CacheObjectMetadata& cacheMeta, const StatData& statData)
+      {
+         this->toDirCacheMeta = cacheMeta;
+         this->toDirPostOpStat = statData;
+      }
+
+   private:
+      CacheObjectMetadata toDirCacheMeta;
+      std::optional<StatData> toDirPostOpStat;
+};
+
 class RenameV2MsgEx : public MirroredMessage<RenameMsg, RenameV2Locks>
 {
    public:
-      typedef ErrorCodeResponseState<RenameRespMsg, NETMSGTYPE_Rename> ResponseState;
+      typedef RenameV2ResponseState ResponseState;
 
       virtual bool processIncoming(ResponseContext& ctx) override;
 

@@ -7,8 +7,7 @@ enum QuotaBlockDeviceFsType
    QuotaBlockDeviceFsType_UNKNOWN=0,
    QuotaBlockDeviceFsType_EXTX=1,
    QuotaBlockDeviceFsType_XFS=2,
-   QuotaBlockDeviceFsType_ZFS=3,
-   QuotaBlockDeviceFsType_ZFSOLD=4 // zfs < 0.7.4 (no inode quota)
+   QuotaBlockDeviceFsType_ZFS=3
 };
 
 std::ostream& operator<<(std::ostream& stream, const QuotaBlockDeviceFsType type);

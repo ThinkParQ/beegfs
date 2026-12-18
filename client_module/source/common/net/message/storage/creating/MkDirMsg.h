@@ -16,6 +16,9 @@
                                              * indicates, that it was sent to secondary of group */
 #define MKDIRMSG_FLAG_HAS_EVENT           4 /* contains file event logging information */
 
+// ask for the parent directory's post-op stat data in the response (older metas ignore it)
+#define MKDIRMSG_COMPAT_FLAG_POSTOPSTAT 1
+
 struct MkDirMsg;
 typedef struct MkDirMsg MkDirMsg;
 
@@ -24,7 +27,7 @@ static inline void MkDirMsg_initFromEntryInfo(MkDirMsg* this, const EntryInfo* p
    struct CreateInfo* createInfo);
 
 // virtual functions
-extern void MkDirMsg_serializePayload(NetMessage* this, SerializeCtx* ctx);
+void MkDirMsg_serializePayload(NetMessage* this, SerializeCtx* ctx);
 
 
 

@@ -161,12 +161,15 @@ Work* MultiWorkQueue::waitForAnyWork(HighResolutionStats& newStats,
 }
 
 /**
- * Adds a new worker thread to internal stats counters to provide correct number of idle/busy
- * workers.
+ * Registers a new worker thread in the internal busy/idle stats counters.
+ *
+ * MultiWorkQueue is a single queue, so there is no shard to bind the worker to: the
+ * personalWorkQueue and workType arguments (used only by sharded implementations) are ignored.
  *
  * This must be called exactly once by each worker before the worker calls waitFor...Work().
  */
-void MultiWorkQueue::incNumWorkers()
+void MultiWorkQueue::registerWorker(PersonalWorkQueue* /*personalWorkQueue*/,
+   QueueWorkType /*workType*/)
 {
    std::lock_guard<Mutex> mutesLock(mutex);
 

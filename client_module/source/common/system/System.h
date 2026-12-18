@@ -3,6 +3,6 @@
 
 #include <common/Common.h>
 
-extern char* System_getHostnameCopy(void);
+char* System_getHostnameCopy(void);
 
 #endif /*SYSTEM_H_*/

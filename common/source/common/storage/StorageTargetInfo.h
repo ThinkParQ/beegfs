@@ -46,11 +46,6 @@ class StorageTargetInfo
          return targetID;
       }
 
-      const std::string getPathStr() const
-      {
-         return pathStr;
-      }
-
       int64_t getDiskSpaceTotal() const
       {
          return diskSpaceTotal;
@@ -131,7 +126,7 @@ class StorageTargetInfo
 };
 
 template<>
-struct ListSerializationHasLength<StorageTargetInfo> : boost::false_type {};
+struct ListSerializationHasLength<StorageTargetInfo> : std::false_type {};
 
 typedef std::list<StorageTargetInfo> StorageTargetInfoList;
 typedef StorageTargetInfoList::iterator StorageTargetInfoListIter;

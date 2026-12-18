@@ -2,7 +2,6 @@
 
 #include <program/Program.h>
 
-#include <boost/static_assert.hpp>
 #include <libgen.h>
 
 ChunkFetcherSlave::ChunkFetcherSlave(uint16_t targetID):

@@ -17,11 +17,11 @@ struct Socket;
 typedef struct Socket Socket;
 
 
-extern void _Socket_init(Socket* this);
-extern void _Socket_uninit(Socket* this);
+void _Socket_init(Socket* this);
+void _Socket_uninit(Socket* this);
 
-extern bool Socket_bind(Socket* this, unsigned short port);
-extern bool Socket_bindToAddr(Socket* this, struct in6_addr ipAddr, unsigned short port);
+bool Socket_bind(Socket* this, unsigned short port);
+bool Socket_bindToAddr(Socket* this, struct in6_addr ipAddr, unsigned short port);
 
 
 

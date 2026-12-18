@@ -66,8 +66,10 @@
 #define NETMSGTYPE_RemoveStoragePoolResp             1072
 #define NETMSGTYPE_Handshake                         1073
 #define NETMSGTYPE_HandshakeResp                     1074
-#define NETMSGTYPE_ReadInvalidations                 1075
-#define NETMSGTYPE_ReadInvalidationsResp             1076
+#define NETMSGTYPE_ReadChannel                       1075
+#define NETMSGTYPE_ReadChannelResp                   1076
+#define NETMSGTYPE_WriteChannel                      1077
+#define NETMSGTYPE_WriteChannelResp                  1078
 
 
 // storage messages

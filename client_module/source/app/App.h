@@ -47,35 +47,35 @@ struct App;
 typedef struct App App;
 
 
-extern void App_init(App* this, struct super_block *sb, MountConfig* mountConfig);
-extern void App_uninit(App* this);
+void App_init(App* this, struct super_block *sb, MountConfig* mountConfig);
+void App_uninit(App* this);
 
-extern int App_run(App* this);
-extern void App_stop(App* this);
+int App_run(App* this);
+void App_stop(App* this);
 
-extern bool __App_initDataObjects(App* this, MountConfig* mountConfig);
-extern bool __App_initInodeOperations(App* this);
-extern bool __App_initLocalNodeInfo(App* this);
-extern bool __App_initComponents(App* this);
-extern void __App_startComponents(App* this);
-extern void __App_stopComponents(App* this);
-extern void __App_joinComponents(App* this);
-extern void __App_waitForComponentTermination(App* this, Thread* component);
+bool __App_initDataObjects(App* this, MountConfig* mountConfig);
+bool __App_initInodeOperations(App* this);
+bool __App_initLocalNodeInfo(App* this);
+bool __App_initComponents(App* this);
+void __App_startComponents(App* this);
+void __App_stopComponents(App* this);
+void __App_joinComponents(App* this);
+void __App_waitForComponentTermination(App* this, Thread* component);
 
-extern void __App_logInfos(App* this);
+void __App_logInfos(App* this);
 
-extern bool __App_mountServerCheck(App* this);
+bool __App_mountServerCheck(App* this);
 
-extern bool App_findAllowedInterfaces(App* this, NicAddressList* nicList);
-extern void App_findAllowedRDMAInterfaces(App* this, NicAddressList* nicList, NicAddressList* rdmaNicList);
+bool App_findAllowedInterfaces(App* this, NicAddressList* nicList);
+void App_findAllowedRDMAInterfaces(App* this, NicAddressList* nicList, NicAddressList* rdmaNicList);
 
 // external getters & setters
-extern const char* App_getVersionStr(void);
-extern void App_updateLocalInterfaces(App* app, NicAddressList* nicList);
-extern char* App_cloneFsUUID(App* this);
-extern void App_updateFsUUID(App* this, const char* fsUUID);
-extern void App_cloneLocalNicList(App* this, NicAddressList* nicList);
-extern void App_cloneLocalRDMANicList(App* this, NicAddressList* rdmaNicList);
+const char* App_getVersionStr(void);
+void App_updateLocalInterfaces(App* app, NicAddressList* nicList);
+char* App_cloneFsUUID(App* this);
+void App_updateFsUUID(App* this, const char* fsUUID);
+void App_cloneLocalNicList(App* this, NicAddressList* nicList);
+void App_cloneLocalRDMANicList(App* this, NicAddressList* rdmaNicList);
 
 // inliners
 static inline struct Logger* App_getLogger(App* this);
@@ -185,10 +185,20 @@ struct App
    struct Flusher* flusher;
    struct InvalReader* invalReader;
 
-   // Inode cache monitoring counters (exported via /proc)
-   atomic64_t inodeCacheHits;
-   atomic64_t inodeCacheMisses;
-   atomic64_t numRemoteInvals;
+   // Cache monitoring counters (exported via /proc).
+   atomic64_t inodeCacheHits;       // inode co attached and validated
+   atomic64_t inodeCacheMisses;     // inode co attached and invalidated
+   atomic64_t nfs4AclCacheHits;     // ACL served from cache (positive or negative)
+   atomic64_t nfs4AclCacheMisses;   // ACL cache absent or stale; refetch required
+   atomic64_t numRemoteInvals;      // invalidation events dispatched (both inodes + dentries)
+   atomic64_t dentryCacheHits;      // dentry co attached and validated
+   atomic64_t dentryCacheMisses;    // dentry co attached but invalidated
+   atomic64_t numInvalsInode;       // invalidation events dispatched (INODE kind)
+   atomic64_t numInvalsDentry;      // invalidation events dispatched (DENTRY kind)
+   atomic64_t numSubscribedInodes;  // current count of installed inode CacheObjects
+   atomic64_t numSubscribedDentries;// current count of installed dentry CacheObjects
+   atomic64_t numSessionFlips;      // BeeCacheSessions flipped from valid to invalid
+   atomic64_t numHubDeaths;         // BeeCacheHubs (per-meta) torn down
 
    AtomicInt lockAckAtomicCounter; // used by remoting to generate unique lockAckIDs
    AtomicInt invalWatchFallback;   //flag to fall back to time-based meta cache mechanism in case of error

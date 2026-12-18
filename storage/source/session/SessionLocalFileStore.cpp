@@ -171,7 +171,7 @@ void SessionLocalFileStore::deserializeForTarget(Deserializer& des, uint16_t tar
    for (uint32_t i = 0; i < elemCount; i++)
    {
       Key key;
-      auto sessionLocalFile = boost::make_unique<SessionLocalFile>();
+      auto sessionLocalFile = std::make_unique<SessionLocalFile>();
 
       des
          % key

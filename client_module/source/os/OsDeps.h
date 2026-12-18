@@ -13,9 +13,9 @@
 
 
 #ifdef BEEGFS_DEBUG
-   extern void* os_saveStackTrace(void);
-   extern void os_printStackTrace(void * trace, int spaces);
-   extern void os_freeStackTrace(void *trace);
+void* os_saveStackTrace(void);
+void os_printStackTrace(void * trace, int spaces);
+void os_freeStackTrace(void *trace);
 #endif // BEEGFS_DEBUG
 
 
@@ -56,8 +56,11 @@ void* os_kzalloc(size_t size)
 
 /* malloc wrappers to increase safety. Specify the type for automatic size
  * computation and pointer casting. */
-#define beegfs_kmalloc(type, count, flags) ((type *) kmalloc((count) * sizeof (type), (flags)))
-#define beegfs_kzalloc(type, count, flags) ((type *) kzalloc((count) * sizeof (type), (flags)))
+#define beegfs_kmalloc_array(type, count, flags) ((type *) kmalloc((count) * sizeof (type), (flags)))
+#define beegfs_kzalloc_array(type, count, flags) ((type *) kzalloc((count) * sizeof (type), (flags)))
+#define beegfs_kmalloc(type, flags) beegfs_kmalloc_array(type, 1, (flags))
+#define beegfs_kzalloc(type, flags) beegfs_kzalloc_array(type, 1, (flags))
+
 #define os_kmalloc_type(type, count) ((type *) os_kmalloc((count) * sizeof (type)))
 #define os_kzalloc_type(type, count) ((type *) os_kmalloc((count) * sizeof (type)))
 

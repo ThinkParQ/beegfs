@@ -11,9 +11,6 @@
 
 #include <program/Program.h>
 
-#include <boost/make_shared.hpp>
-#include <boost/tuple/tuple.hpp>
-#include <boost/tuple/tuple_comparison.hpp>
 
 namespace {
 
@@ -616,7 +613,7 @@ Cursor<FsckDirInode> FsckDB::findInodesWithWrongOwner()
 namespace {
 struct JoinDirEntriesWithBrokenByIDFile
 {
-   typedef boost::tuple<
+   typedef std::tuple<
          db::EntryID, // ID
          db::EntryID, // parentDirID
          int,         // device
@@ -662,7 +659,7 @@ Cursor<db::DirEntry> FsckDB::findDirEntriesWithBrokenByIDFile()
 namespace {
 struct JoinOrphanedFsIDs
 {
-   typedef boost::tuple<
+   typedef std::tuple<
          db::EntryID, // ID
          db::EntryID, // parentDirID
          NumNodeID    // saveNodeID

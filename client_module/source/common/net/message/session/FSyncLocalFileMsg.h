@@ -18,7 +18,7 @@ static inline void FSyncLocalFileMsg_initFromSession(FSyncLocalFileMsg* this,
    NumNodeID clientNumID, const char* fileHandleID, uint16_t targetID);
 
 // virtual functions
-extern void FSyncLocalFileMsg_serializePayload(NetMessage* this, SerializeCtx* ctx);
+void FSyncLocalFileMsg_serializePayload(NetMessage* this, SerializeCtx* ctx);
 
 
 

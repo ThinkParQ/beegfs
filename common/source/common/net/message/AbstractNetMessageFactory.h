@@ -14,7 +14,7 @@ class AbstractNetMessageFactory
 
       std::unique_ptr<NetMessage> createFromBuf(std::vector<char> buf) const
       {
-         auto result = createFromRaw(&buf[0], buf.size());
+         auto result = createFromRaw(buf.data(), buf.size());
          if (result)
             result->backingBuffer = std::move(buf);
          return result;

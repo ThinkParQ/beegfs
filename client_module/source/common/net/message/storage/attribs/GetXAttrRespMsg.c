@@ -13,20 +13,22 @@ bool GetXAttrRespMsg_deserializePayload(NetMessage* this, DeserializeCtx* ctx)
 {
    GetXAttrRespMsg* thisCast = (GetXAttrRespMsg*)this;
 
-   const char** valueBufPtr = (const char**)&thisCast->valueBuf;
-
-   {
-      unsigned valueFieldLen;
-      if (!Serialization_deserializeCharArray(ctx, &thisCast->valueBufLen,
-          valueBufPtr, &valueFieldLen) )
-         return false;
-   }
+   if (!Serialization_deserializeCharArray(ctx,
+            &thisCast->valueBufLen, (const char**)&thisCast->valueBuf))
+      return false;
 
    if (!Serialization_deserializeInt(ctx, &thisCast->size) )
       return false;
 
    if (!Serialization_deserializeInt(ctx, &thisCast->returnCode) )
       return false;
+
+   if (NetMessage_isMsgHeaderCompatFeatureFlagSet(this,
+      GETXATTRRESPMSG_COMPATFLAG_HAS_CACHEID))
+   {
+      if (!Serialization_deserializeUInt64(ctx, &thisCast->cacheId))
+         return false;
+   }
 
    return true;
 }

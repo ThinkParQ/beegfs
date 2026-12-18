@@ -69,11 +69,10 @@ int main()
    gen.field("sysMgmtdHost",               "",              CFGTYPE_STRING);
    gen.field("sysUpdateTargetStatesSecs",  "0",             CFGTYPE_UINT);
 
-   // relative to build directory
-   const char *dirpath = "../generated";  // relative to build directory
    const char *classname = "CommonConfigFields";
 
-   generate_config_sources(&gen, dirpath, classname);
+   // The macros are defined by the CMake function add_config_generator
+   generate_config_sources(&gen, OUTPUT_HEADER_FILE, OUTPUT_DEF_FILE, classname);
 
    return 0;
 }

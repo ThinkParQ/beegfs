@@ -2,7 +2,7 @@
 
 #include <common/app/config/AbstractConfig.h>
 #include <common/nodes/TargetCapacityPools.h>
-#include <../generated/MetaConfigFields.h>
+#include META_CONFIG_HEADER_FILE
 
 enum TargetChooserType
 {

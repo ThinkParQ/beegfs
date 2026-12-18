@@ -19,11 +19,11 @@ static inline AcknowledgmentStore* AcknowledgmentStore_construct(void);
 static inline void AcknowledgmentStore_uninit(AcknowledgmentStore* this);
 static inline void AcknowledgmentStore_destruct(AcknowledgmentStore* this);
 
-extern void AcknowledgmentStore_registerWaitAcks(AcknowledgmentStore* this,
+void AcknowledgmentStore_registerWaitAcks(AcknowledgmentStore* this,
    WaitAckMap* waitAcks, WaitAckMap* receivedAcks, WaitAckNotification* notifier);
-extern void AcknowledgmentStore_unregisterWaitAcks(AcknowledgmentStore* this, WaitAckMap* waitAcks);
-extern bool AcknowledgmentStore_receivedAck(AcknowledgmentStore* this, const char* ackID);
-extern bool AcknowledgmentStore_waitForAckCompletion(AcknowledgmentStore* this,
+void AcknowledgmentStore_unregisterWaitAcks(AcknowledgmentStore* this, WaitAckMap* waitAcks);
+bool AcknowledgmentStore_receivedAck(AcknowledgmentStore* this, const char* ackID);
+bool AcknowledgmentStore_waitForAckCompletion(AcknowledgmentStore* this,
    WaitAckMap* waitAcks, WaitAckNotification* notifier, int timeoutMS);
 
 

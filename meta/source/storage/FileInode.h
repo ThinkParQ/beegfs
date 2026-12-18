@@ -8,8 +8,6 @@
 #include <common/storage/PathInfo.h>
 #include <common/storage/StatData.h>
 #include <common/storage/striping/ChunkFileInfo.h>
-#include <common/threading/UniqueRWLock.h>
-#include <common/threading/SafeRWLock.h>
 #include <common/threading/Condition.h>
 #include <common/threading/PThread.h>
 #include <common/toolkit/TimeAbs.h>
@@ -114,7 +112,6 @@ class FileInode
       std::pair<bool, LockRangeNotifyList> flockRange(RangeLockDetails& lockDetails);
       void flockRangeCancelAllWaiters();
       LockRangeNotifyList flockRangeCancelByClientID(NumNodeID clientNumID);
-      bool flockRangeGetConflictor(RangeLockDetails& lockDetails, RangeLockDetails* outConflictor);
       std::string flockRangeGetAllAsStr();
 
       void deserializeMetaData(Deserializer& des);
@@ -284,9 +281,8 @@ class FileInode
 
       void setRemoteStorageTargetUnpersistent(const RemoteStorageTarget& rst)
       {
-         SafeRWLock safeLock(&rwlock, SafeRWLock_WRITE); // L O C K
+         RWLockGuard safeLock(rwlock, SafeRWLock_WRITE);
          this->rstInfo.set(rst);
-         safeLock.unlock();
       }
 
       /**
@@ -294,13 +290,8 @@ class FileInode
        */
       bool updateInodeOnDisk(EntryInfo* entryInfo, StripePattern* updatedStripePattern = NULL)
       {
-         SafeRWLock safeLock(&rwlock, SafeRWLock_WRITE); // L O C K
-
-         bool retVal = storeUpdatedInodeUnlocked(entryInfo, updatedStripePattern);
-
-         safeLock.unlock(); // U N L O C K
-
-         return retVal;
+         RWLockGuard safeLock(rwlock, SafeRWLock_WRITE);
+         return storeUpdatedInodeUnlocked(entryInfo, updatedStripePattern);
       }
 
       /**
@@ -315,7 +306,7 @@ class FileInode
 
       bool updateInodeChangeTime(EntryInfo* entryInfo)
       {
-         UniqueRWLock lock(rwlock, SafeRWLock_WRITE);
+         RWLockGuard lock(rwlock, SafeRWLock_WRITE);
 
          inodeDiskData.inodeStatData.setAttribChangeTimeSecs(TimeAbs().getTimeval()->tv_sec);
 
@@ -334,13 +325,8 @@ class FileInode
       // getters & setters
       std::string getEntryID()
       {
-         SafeRWLock safeLock(&rwlock, SafeRWLock_READ);
-
-         std::string entryID = getEntryIDUnlocked();
-
-         safeLock.unlock();
-
-         return entryID;
+         RWLockGuard safeLock(rwlock, SafeRWLock_READ);
+         return getEntryIDUnlocked();
       }
 
       std::string getEntryIDUnlocked()
@@ -355,11 +341,8 @@ class FileInode
        */
       void setIDUnpersistent(std::string newID)
       {
-         SafeRWLock safeLock(&rwlock, SafeRWLock_WRITE);
-
+         RWLockGuard safeLock(rwlock, SafeRWLock_WRITE);
          this->inodeDiskData.setEntryID(newID);
-
-         safeLock.unlock();
       }
 
       RemoteStorageTarget* getRemoteStorageTargetInfo()
@@ -374,13 +357,8 @@ class FileInode
 
       StripePattern* getStripePattern()
       {
-         SafeRWLock safeLock(&rwlock, SafeRWLock_READ);
-
-         StripePattern* pattern = this->getStripePatternUnlocked();
-
-         safeLock.unlock();
-
-         return pattern;
+         RWLockGuard safeLock(rwlock, SafeRWLock_READ);
+         return this->getStripePatternUnlocked();
       }
 
       /**
@@ -390,22 +368,20 @@ class FileInode
        */
       StripePattern* getStripePatternAndSetToNull()
       {
-         SafeRWLock safeLock(&rwlock, SafeRWLock_WRITE);
-
-         StripePattern* pattern = this->inodeDiskData.getStripePatternAndSetToNull();
-
-         safeLock.unlock();
-
-         return pattern;
+         RWLockGuard safeLock(rwlock, SafeRWLock_WRITE);
+         return this->inodeDiskData.getStripePatternAndSetToNull();
       }
 
       bool modifyStripePattern(uint16_t localTargetID, uint16_t destinationID)
       {
-         UniqueRWLock lock(rwlock, SafeRWLock_WRITE);
+         RWLockGuard lock(rwlock, SafeRWLock_WRITE);
 
          StripePattern* pattern = this->getStripePatternUnlocked();
          UInt16Vector* stripeTargetIDs = pattern->getStripeTargetIDsModifyable();
-         if (stripeTargetIDs->empty() ||  (std::find(stripeTargetIDs->begin(), stripeTargetIDs->end(), localTargetID) == stripeTargetIDs->end()) )
+         // destination must not already be in the pattern, a target must not appear twice
+         if (stripeTargetIDs->empty()
+               || std::find(stripeTargetIDs->begin(), stripeTargetIDs->end(), localTargetID) == stripeTargetIDs->end()
+               || std::find(stripeTargetIDs->begin(), stripeTargetIDs->end(), destinationID) != stripeTargetIDs->end())
          {
             return false;
          }
@@ -424,7 +400,7 @@ class FileInode
        */
       bool checkTargetIsActiveInPattern(int64_t fileSize, uint16_t targetID)
       {
-         UniqueRWLock lock(rwlock, SafeRWLock_READ);
+         RWLockGuard lock(rwlock, SafeRWLock_READ);
 
          StripePattern* pattern = this->getStripePatternUnlocked();
          const UInt16Vector* stripeTargetIDs = pattern->getStripeTargetIDs();
@@ -446,64 +422,38 @@ class FileInode
 
       void setFeatureFlags(unsigned flags)
       {
-         SafeRWLock safeLock(&rwlock, SafeRWLock_WRITE);
-
+         RWLockGuard safeLock(rwlock, SafeRWLock_WRITE);
          this->inodeDiskData.setInodeFeatureFlags(flags);
-
-         safeLock.unlock();
       }
 
       void addFeatureFlag(unsigned flag)
       {
-         SafeRWLock safeLock(&rwlock, SafeRWLock_WRITE);
-
+         RWLockGuard safeLock(rwlock, SafeRWLock_WRITE);
          addFeatureFlagUnlocked(flag);
-
-         safeLock.unlock();
       }
 
       unsigned getFeatureFlags()
       {
-         SafeRWLock safeLock(&rwlock, SafeRWLock_READ);
-
-         unsigned flags = this->inodeDiskData.getInodeFeatureFlags();
-
-         safeLock.unlock();
-
-         return flags;
+         RWLockGuard safeLock(rwlock, SafeRWLock_READ);
+         return this->inodeDiskData.getInodeFeatureFlags();
       }
 
       unsigned getUserID()
       {
-         SafeRWLock safeLock(&rwlock, SafeRWLock_READ);
-
-         unsigned retVal = this->inodeDiskData.getInodeStatData()->getUserID();
-
-         safeLock.unlock();
-
-         return retVal;
+         RWLockGuard safeLock(rwlock, SafeRWLock_READ);
+         return this->inodeDiskData.getInodeStatData()->getUserID();
       }
 
       unsigned getGroupID()
       {
-         SafeRWLock safeLock(&rwlock, SafeRWLock_READ);
-
-         unsigned retVal = this->inodeDiskData.getInodeStatData()->getGroupID();
-
-         safeLock.unlock();
-
-         return retVal;
+         RWLockGuard safeLock(rwlock, SafeRWLock_READ);
+         return this->inodeDiskData.getInodeStatData()->getGroupID();
       }
 
       int getMode()
       {
-         SafeRWLock safeLock(&rwlock, SafeRWLock_READ);
-
-         int retVal = this->inodeDiskData.getInodeStatData()->getMode();
-
-         safeLock.unlock();
-
-         return retVal;
+         RWLockGuard safeLock(rwlock, SafeRWLock_READ);
+         return this->inodeDiskData.getInodeStatData()->getMode();
       }
 
      /* uint16_t getMirrorNodeID()
@@ -520,7 +470,9 @@ class FileInode
        * @param erroneousVec if errors occurred during vector retrieval from storage nodes
        *       (this parameter was used to set dynAttribsUptodate to false, but we do not have
        *        this value anymore since the switch to (post-)DB metadata format)
-       * @return false if error during save occurred (but we don't save dynAttribs currently)
+       * @return true if any target's dynamic attribs actually advanced (storageVersion based,
+       *       see ChunkFileInfo::updateDynAttribs); false otherwise. Used to drive remote cache
+       *       invalidation.
        *
        */
       bool setDynAttribs(DynamicFileAttribsVec& newAttribsVec)
@@ -528,19 +480,15 @@ class FileInode
          /* note: we cannot afford to make a disk write each time this is updated, so
             we only update metadata on close currrently */
 
-         bool retVal = true;
          bool anyAttribUpdated = false;
 
-         SafeRWLock safeLock(&rwlock, SafeRWLock_WRITE);
+         RWLockGuard safeLock(rwlock, SafeRWLock_WRITE);
 
          if(unlikely(newAttribsVec.size() != fileInfoVec.size() ) )
          { // should never happen
             LOG(GENERAL, ERR, "Apply dynamic file attribs - Vector sizes do not match.");
-
-            retVal = false;
-            goto unlock_and_exit;
+            return false;
          }
-
 
          for(size_t i=0; i < newAttribsVec.size(); i++)
          {
@@ -548,12 +496,7 @@ class FileInode
                anyAttribUpdated = true;
          }
 
-         IGNORE_UNUSED_VARIABLE(anyAttribUpdated);
-
-      unlock_and_exit:
-         safeLock.unlock();
-
-         return retVal;
+         return anyAttribUpdated;
       }
 
       /**
@@ -605,22 +548,14 @@ class FileInode
        */
       FhgfsOpsErr getStatData(StatData& outStatData)
       {
-         SafeRWLock safeLock(&rwlock, SafeRWLock_WRITE);
-
-         FhgfsOpsErr statRes = getStatDataUnlocked(outStatData);
-
-         safeLock.unlock();
-
-         return statRes;
+         RWLockGuard safeLock(rwlock, SafeRWLock_WRITE);
+         return getStatDataUnlocked(outStatData);
       }
 
       void setStatData(StatData& statData)
       {
-         SafeRWLock safeLock(&rwlock, SafeRWLock_WRITE);
-
+         RWLockGuard safeLock(rwlock, SafeRWLock_WRITE);
          this->inodeDiskData.setInodeStatData(statData);
-
-         safeLock.unlock();
       }
 
       /**
@@ -639,22 +574,14 @@ class FileInode
           *       client sessions and we don't need to update persistent metadata
           */
 
-         SafeRWLock safeLock(&rwlock, SafeRWLock_WRITE);
-
+         RWLockGuard safeLock(rwlock, SafeRWLock_WRITE);
          this->inodeDiskData.setNumHardlinks(numHardlinks);
-
-         safeLock.unlock();
       }
 
       unsigned getNumHardlinks()
       {
-         SafeRWLock safeLock(&rwlock, SafeRWLock_READ);
-
-         unsigned retVal = this->inodeDiskData.getNumHardlinks();
-
-         safeLock.unlock();
-
-         return retVal;
+         RWLockGuard safeLock(rwlock, SafeRWLock_READ);
+         return this->inodeDiskData.getNumHardlinks();
       }
 
       /**
@@ -663,22 +590,14 @@ class FileInode
        */
       pthread_t getExclusiveThreadID()
       {
-         SafeRWLock safeLock(&rwlock, SafeRWLock_READ);
-
-         pthread_t retVal = this->exclusiveTID;
-
-         safeLock.unlock();
-
-         return retVal;
+         RWLockGuard safeLock(rwlock, SafeRWLock_READ);
+         return this->exclusiveTID;
       }
 
       void setExclusiveTID(pthread_t posixTID)
       {
-         SafeRWLock safeLock(&rwlock, SafeRWLock_WRITE);
-
+         RWLockGuard safeLock(rwlock, SafeRWLock_WRITE);
          this->exclusiveTID = posixTID;
-
-         safeLock.unlock();
       }
 
       /**
@@ -686,35 +605,20 @@ class FileInode
        */
       unsigned getNumSessionsAll()
       {
-         SafeRWLock safeLock(&rwlock, SafeRWLock_READ);
-
-         unsigned num = this->numSessionsRead + this->numSessionsWrite;
-
-         safeLock.unlock();
-
-         return num;
+         RWLockGuard safeLock(rwlock, SafeRWLock_READ);
+         return this->numSessionsRead + this->numSessionsWrite;
       }
 
       unsigned getNumSessionsRead()
       {
-         SafeRWLock safeLock(&rwlock, SafeRWLock_READ);
-
-         unsigned num = this->numSessionsRead;
-
-         safeLock.unlock();
-
-         return num;
+         RWLockGuard safeLock(rwlock, SafeRWLock_READ);
+         return this->numSessionsRead;
       }
 
       unsigned getNumSessionsWrite()
       {
-         SafeRWLock safeLock(&rwlock, SafeRWLock_READ);
-
-         unsigned num = this->numSessionsWrite;
-
-         safeLock.unlock();
-
-         return num;
+         RWLockGuard safeLock(rwlock, SafeRWLock_READ);
+         return this->numSessionsWrite;
       }
 
       /**
@@ -724,9 +628,8 @@ class FileInode
        */
       void incNumSessions(unsigned accessFlags)
       {
-         SafeRWLock safeLock(&rwlock, SafeRWLock_WRITE);
+         RWLockGuard safeLock(rwlock, SafeRWLock_WRITE);
          incNumSessionsUnlocked(accessFlags);
-         safeLock.unlock();
       }
 
       void incNumSessionsUnlocked(unsigned accessFlags)
@@ -742,7 +645,7 @@ class FileInode
          Serializer ser;
          serializeMetaData(ser);
 
-         boost::scoped_array<char> buf(new (std::nothrow) char[ser.size()]);
+         std::unique_ptr<char[]> buf(new (std::nothrow) char[ser.size()]);
          if (!buf)
             return NULL;
 
@@ -774,9 +677,8 @@ class FileInode
       {
          this->numParentRefs.increase();
 
-         SafeRWLock rwLock(&this->setGetReferenceParentLock, SafeRWLock_WRITE);
+         RWLockGuard rwLock(this->setGetReferenceParentLock, SafeRWLock_WRITE);
          this->referenceParentID = referenceParentID;
-         rwLock.unlock();
       }
 
       void decParentRef()
@@ -791,13 +693,8 @@ class FileInode
 
       std::string getReferenceParentID()
       {
-         SafeRWLock rwLock(&this->setGetReferenceParentLock, SafeRWLock_READ);
-
-         std::string id = this->referenceParentID;
-
-         rwLock.unlock();
-
-         return id;
+         RWLockGuard rwLock(this->setGetReferenceParentLock, SafeRWLock_READ);
+         return this->referenceParentID;
       }
 
       /**
@@ -808,11 +705,8 @@ class FileInode
        */
       void setIsInlined(bool value)
       {
-         SafeRWLock safeLock(&this->rwlock, SafeRWLock_WRITE);
-
+         RWLockGuard safeLock(this->rwlock, SafeRWLock_WRITE);
          setIsInlinedUnlocked(value);
-
-         safeLock.unlock();
       }
 
       /**
@@ -842,50 +736,32 @@ class FileInode
 
       bool getIsInlined()
       {
-         SafeRWLock rwLock(&this->rwlock, SafeRWLock_READ);
-
-         bool retVal = this->isInlined;
-
-         rwLock.unlock();
-
-         return retVal;
+         RWLockGuard rwLock(this->rwlock, SafeRWLock_READ);
+         return this->isInlined;
       }
 
       void getPathInfo(PathInfo* outPathInfo)
       {
-         SafeRWLock safeLock(&rwlock, SafeRWLock_READ);
-
+         RWLockGuard safeLock(rwlock, SafeRWLock_READ);
          this->inodeDiskData.getPathInfo(outPathInfo);
-
-         safeLock.unlock();
       }
 
       void setIsBuddyMirrored(bool mirrored = true)
       {
-         SafeRWLock safeLock(&rwlock, SafeRWLock_WRITE);
-
+         RWLockGuard safeLock(rwlock, SafeRWLock_WRITE);
          this->inodeDiskData.setBuddyMirrorFeatureFlag(mirrored);
-
-         safeLock.unlock();
       }
 
       bool getIsBuddyMirrored()
       {
-         SafeRWLock safeLock(&rwlock, SafeRWLock_READ);
-
-         bool retVal = getIsBuddyMirroredUnlocked();
-
-         safeLock.unlock();
-
-         return retVal;
+         RWLockGuard safeLock(rwlock, SafeRWLock_READ);
+         return getIsBuddyMirroredUnlocked();
       }
 
       bool getIsRstAvailable()
       {
-         SafeRWLock safeLock(&rwlock, SafeRWLock_READ);
-         bool retVal = this->getIsRstAvailableUnlocked();
-         safeLock.unlock();
-         return retVal;
+         RWLockGuard safeLock(rwlock, SafeRWLock_READ);
+         return this->getIsRstAvailableUnlocked();
       }
 
       /**
@@ -981,7 +857,7 @@ class FileInode
 
       bool incrementFileVersion(EntryInfo* entryInfo)
       {
-         UniqueRWLock lock(rwlock, SafeRWLock_WRITE);
+         RWLockGuard lock(rwlock, SafeRWLock_WRITE);
 
          inodeDiskData.setFileVersion(inodeDiskData.getFileVersion() + 1);
          return storeUpdatedInodeUnlocked(entryInfo, nullptr);
@@ -989,14 +865,14 @@ class FileInode
 
       uint32_t getFileVersion()
       {
-         UniqueRWLock lock(rwlock, SafeRWLock_WRITE);
+         RWLockGuard lock(rwlock, SafeRWLock_WRITE);
 
          return inodeDiskData.getFileVersion();
       }
 
       bool incrementMetaVersion(EntryInfo* entryInfo)
       {
-         UniqueRWLock lock(rwlock, SafeRWLock_WRITE);
+         RWLockGuard lock(rwlock, SafeRWLock_WRITE);
 
          inodeDiskData.setMetaVersion(inodeDiskData.getMetaVersion() + 1);
          return storeUpdatedInodeUnlocked(entryInfo, nullptr);
@@ -1004,7 +880,7 @@ class FileInode
 
       uint32_t getMetaVersion()
       {
-         UniqueRWLock lock(rwlock, SafeRWLock_WRITE);
+         RWLockGuard lock(rwlock, SafeRWLock_WRITE);
 
          return inodeDiskData.getMetaVersion();
       }

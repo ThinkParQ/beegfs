@@ -7,8 +7,11 @@
 #include <common/storage/quota/QuotaData.h>
 #include <common/threading/Mutex.h>
 #include <common/toolkit/FDHandle.h>
+#include <session/FdModeSwitch.h>
 
 #include <atomic>
+#include <fcntl.h>
+#include <mutex>
 
 /**
  * Represents the client session information for an open chunk file.
@@ -139,6 +142,11 @@ class SessionLocalFile
 
       Mutex sessionMutex;
 
+      // Keeps the O_DIRECT flag of handle->fd stable during IO and serializes toggling it per
+      // request. Kept separate from sessionMutex so ordinary session-metadata accesses do not
+      // contend with in-flight IO.
+      FdModeSwitch fdModeSwitch;
+
       bool serverCrashed; // true if session was created after a server crash, mark session as dirty
 
       static std::shared_ptr<Handle> releaseLastReference(std::shared_ptr<SessionLocalFile> file)
@@ -201,6 +209,11 @@ class SessionLocalFile
       {
          return (this->openFlags & (O_DIRECT | O_SYNC) ) != 0;
       }
+
+      using FdModeGuard = FdModeSwitch::Guard;
+      FdModeGuard withFdMode(bool wantDio) { return fdModeSwitch.acquire(*handle->fd, wantDio); }
+
+      FdModeSwitch& getFdModeSwitch() { return fdModeSwitch; }
 
       int64_t getOffset()
       {

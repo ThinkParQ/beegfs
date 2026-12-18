@@ -5,7 +5,12 @@
 #include <common/storage/RemoteStorageTarget.h>
 #include <common/storage/StorageErrors.h>
 #include <common/storage/PathInfo.h>
+#include <common/storage/CacheId.h>
 #include <common/Common.h>
+
+// Compat feature flag: response carries the CacheId minted for this
+// subscribing RPC's inode watch. 
+#define GETENTRYINFORESPMSG_COMPATFLAG_HAS_CACHEID   0x01
 
 /**
  * Retrieve information about an entry, such as the stripe pattern or mirroring settings.
@@ -50,6 +55,11 @@ class GetEntryInfoRespMsg : public NetMessageSerdes<GetEntryInfoRespMsg>
             % obj->numSessionsRead
             % obj->numSessionsWrite
             % obj->fileDataState;
+
+         if (obj->isMsgHeaderCompatFeatureFlagSet(GETENTRYINFORESPMSG_COMPATFLAG_HAS_CACHEID))
+         {
+            ctx % obj->cacheId;
+         }
       }
 
    private:
@@ -73,7 +83,18 @@ class GetEntryInfoRespMsg : public NetMessageSerdes<GetEntryInfoRespMsg>
       } parsed;
       PathInfo pathInfo;
 
+      CacheId cacheId = CACHE_ID_NONE;
+
    public:
+
+      void setCacheId(CacheId cid)
+      {
+         if (cid == CACHE_ID_NONE)
+            return;
+         this->cacheId = cid;
+         addMsgHeaderCompatFeatureFlag(GETENTRYINFORESPMSG_COMPATFLAG_HAS_CACHEID);
+      }
+
       StripePattern& getPattern()
       {
          return *pattern;

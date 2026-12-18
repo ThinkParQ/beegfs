@@ -4,7 +4,6 @@
 #include <common/storage/StoragePoolId.h>
 #include <common/toolkit/MessagingTk.h>
 #include <program/Program.h>
-#include <session/ZfsSession.h>
 #include <toolkit/QuotaTk.h>
 #include "GenericDebugMsgEx.h"
 
@@ -228,7 +227,6 @@ std::string GenericDebugMsgEx::processOpUsedQuota(std::istringstream& commandStr
 
    std::ostringstream responseStream;
 
-   ZfsSession session;
    QuotaDataType quotaDataType = QuotaDataType_NONE;
    std::string quotaDataTypeStr;
    bool forEachTarget = false;
@@ -283,40 +281,41 @@ std::string GenericDebugMsgEx::processOpUsedQuota(std::istringstream& commandStr
       {
          const auto& target = *mapping.second;
 
-         QuotaDataList outQuotaDataList;
+         QuotaDataMap outQuotaData;
 
-         QuotaBlockDeviceMap quotaBlockDevices = {
-            {mapping.first, target.getQuotaBlockDevice()}
-         };
+         // debug command with an explicit range; report everything in it (UINT32_MAX = no limit)
+         QuotaTk::queryEntriesInRange(target.getQuotaBlockDevice(), mapping.first, rangeStart,
+            rangeEnd, UINT32_MAX, quotaDataType, outQuotaData);
 
-         QuotaTk::requestQuotaForRange(&quotaBlockDevices, rangeStart, rangeEnd, quotaDataType,
-            &outQuotaDataList, &session);
-
-         responseStream << outQuotaDataList.size() << " used quota for " << quotaDataTypeStr
+         responseStream << outQuotaData.size() << " used quota for " << quotaDataTypeStr
             << " IDs on target: " << mapping.first << std::endl;
 
-         QuotaData::quotaDataListToString(outQuotaDataList, &responseStream);
+         QuotaData::quotaDataEntriesToString(outQuotaData, &responseStream);
       }
    }
    else
    {
       auto& targets = app->getStorageTargets()->getTargets();
 
-      QuotaBlockDeviceMap quotaBlockDevices;
+      // merge usage across all targets by id (sum size/inodes of each id over all targets)
+      QuotaDataMap mergedQuota;
 
-      std::transform(
-            targets.begin(), targets.end(),
-            std::inserter(quotaBlockDevices, quotaBlockDevices.end()),
-            [] (const auto& target) {
-               return std::make_pair(target.first, target.second->getQuotaBlockDevice());
-            });
+      for (const auto& mapping : targets)
+      {
+         QuotaDataMap targetQuotaData;
 
-      QuotaDataList outQuotaDataList;
+         QuotaTk::queryEntriesInRange(mapping.second->getQuotaBlockDevice(), mapping.first,
+            rangeStart, rangeEnd, UINT32_MAX, quotaDataType, targetQuotaData);
 
-      QuotaTk::requestQuotaForRange(&quotaBlockDevices, rangeStart, rangeEnd, quotaDataType,
-         &outQuotaDataList, &session);
+         for (const auto& quotaData : targetQuotaData)
+         {
+            auto insertRes = mergedQuota.insert(quotaData);
+            if(!insertRes.second)
+               insertRes.first->second.mergeQuotaDataCounter(&quotaData.second);
+         }
+      }
 
-      QuotaData::quotaDataListToString(outQuotaDataList, &responseStream);
+      QuotaData::quotaDataEntriesToString(mergedQuota, &responseStream);
    }
 
    return responseStream.str();

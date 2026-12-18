@@ -49,6 +49,7 @@ SOURCES := \
    common/net/sock/StandardSocket.c \
    common/net/message/control/PeerInfoMsg.c \
    common/net/message/SimpleIntMsg.c \
+   common/net/message/PostOpIntMsg.c \
    common/net/message/NetMessage.c \
    common/net/message/session/locking/FLockEntryMsg.c \
    common/net/message/session/locking/FLockAppendMsg.c \
@@ -85,6 +86,7 @@ SOURCES := \
    common/net/message/nodes/HandshakeRespMsg.c \
    common/net/message/SimpleMsg.c \
    common/net/message/storage/moving/RenameMsg.c \
+   common/net/message/storage/moving/RenameRespMsg.c \
    common/net/message/storage/StatStoragePathRespMsg.c \
    common/net/message/storage/creating/HardlinkMsg.c \
    common/net/message/storage/creating/MkFileMsg.c \
@@ -98,9 +100,12 @@ SOURCES := \
    common/net/message/storage/attribs/SetAttrMsg.c \
    common/net/message/storage/attribs/ListXAttrMsg.c \
    common/net/message/storage/attribs/RefreshEntryInfoMsg.c \
+   common/net/message/storage/attribs/RefreshEntryInfoRespMsg.c \
    common/net/message/storage/attribs/StatMsg.c \
-   common/net/message/storage/attribs/ReadInvalidationsRespMsg.c \
-   common/net/message/storage/attribs/ReadInvalidationsMsg.c \
+   common/net/message/channel/ReadChannelRespMsg.c \
+   common/net/message/channel/ReadChannelMsg.c \
+   common/net/message/channel/WriteChannelMsg.c \
+   common/net/message/channel/WriteChannelRespMsg.c \
    common/net/message/storage/attribs/GetXAttrRespMsg.c \
    common/net/message/storage/attribs/GetXAttrMsg.c \
    common/net/message/storage/attribs/RemoveXAttrMsg.c \
@@ -114,6 +119,7 @@ SOURCES := \
    common/net/message/storage/listing/ListDirFromOffsetRespMsg.c \
    common/net/message/storage/listing/ListDirFromOffsetMsg.c \
    common/threading/Thread.c \
+   common/threading/BeeChannel.c \
    common/toolkit/Serialization.c \
    common/toolkit/MessagingTk.c \
    common/toolkit/HashTk.c \
@@ -163,6 +169,8 @@ SOURCES := \
    components/DatagramListener.c \
    components/InternodeSyncer.c \
    components/InvalReader.c \
+   components/CacheObject.c \
+   components/CacheRegistry.c \
    components/Flusher.c \
    components/worker/RWPagesWork.c \
    components/AckManager.c \
@@ -173,6 +181,7 @@ SOURCES := \
    filesystem/FhgfsOpsInode.c \
    filesystem/FhgfsOpsFileNative.c \
    filesystem/FhgfsInode.c \
+   filesystem/DentryCacheObject.c \
    filesystem/helper/IoctlHelper.c \
    filesystem/FsFileInfo.c \
    filesystem/ProcFsHelper.c \

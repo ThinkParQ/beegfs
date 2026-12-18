@@ -123,7 +123,6 @@ class SessionFileStore
 
       Mutex mutex;
 
-      SessionFile* removeAndGetSession(unsigned sessionID); // actually not needed now
 
       unsigned generateNewSessionID();
 

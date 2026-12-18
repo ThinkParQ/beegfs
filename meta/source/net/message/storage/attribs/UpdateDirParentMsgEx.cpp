@@ -62,7 +62,7 @@ std::unique_ptr<MirroredMessageResponseState> UpdateDirParentMsgEx::executeLocal
       }
    }
 
-   return boost::make_unique<ResponseState>(setRes);
+   return std::make_unique<ResponseState>(setRes);
 }
 
 void UpdateDirParentMsgEx::forwardToSecondary(ResponseContext& ctx)

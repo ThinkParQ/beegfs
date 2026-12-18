@@ -1,5 +1,7 @@
 #pragma once
 
+#include <sys/uio.h>
+
 #include <common/toolkit/serialization/Serialization.h>
 #include <common/Common.h>
 #include <net/sock/ibvsocket/OpenTk_IBVSocket.h>
@@ -83,6 +85,7 @@ extern int __IBVSocket_postSend(IBVSocket* _this, size_t bufIndex, int bufLen);
 extern int __IBVSocket_recvWC(IBVSocket* _this, int timeoutMS, struct ibv_wc* outWC);
 
 extern int __IBVSocket_flowControlOnRecv(IBVSocket* _this, int timeoutMS);
+extern int __IBVSocket_flowControlSendCredit(IBVSocket* _this);
 extern void __IBVSocket_flowControlOnSendUpdateCounters(IBVSocket* _this);
 extern int __IBVSocket_flowControlOnSendWait(IBVSocket* _this, int timeoutMS);
 
@@ -94,6 +97,11 @@ extern int __IBVSocket_waitForUsedSendBufsReset(IBVSocket* _this);
 
 extern ssize_t __IBVSocket_recvContinueIncomplete(IBVSocket* _this,
    char* buf, size_t bufLen);
+
+extern size_t IBVSocket_recvBorrowMax(IBVSocket* _this);
+extern ssize_t IBVSocket_recvBorrowT(IBVSocket* _this, size_t maxLen, size_t alignment,
+   int timeoutMS, struct iovec* outIov, int iovMax, int* outIovCount);
+extern void IBVSocket_recvBorrowRelease(IBVSocket* _this);
 
 extern void __IBVSocket_disconnect(IBVSocket* _this);
 extern void __IBVSocket_close(IBVSocket* _this);
@@ -112,6 +120,14 @@ struct IBVIncompleteRecv
 struct IBVIncompleteSend
 {
    unsigned             numAvailable;
+};
+
+struct IBVBorrowState
+{
+   unsigned             numBufs; // buffers currently held by the caller (at most bufNum - 1)
+   unsigned             inProgress;
+   unsigned             creditPending;
+   size_t*              bufIndex; // their indices, in receive order (bufNum entries)
 };
 
 struct IBVTimeoutConfig
@@ -150,6 +166,7 @@ struct IBVCommContext
 
    IBVIncompleteRecv          incompleteRecv;
    IBVIncompleteSend          incompleteSend;
+   IBVBorrowState             borrow;
 #ifdef BEEGFS_NVFS
    uint64_t                   wr_id;
    Mutex                      *cqMutex;

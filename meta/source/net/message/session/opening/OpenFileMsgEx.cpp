@@ -108,12 +108,12 @@ std::unique_ptr<MirroredMessageResponseState> OpenFileMsgEx::executeLocally(Resp
       // generate response
       if(unlikely(openRes == FhgfsOpsErr_COMMUNICATION))
       {
-         return boost::make_unique<OpenFileResponseState>();
+         return std::make_unique<OpenFileResponseState>();
       }
       else
       { // normal response
          Raid0Pattern dummyPattern(1, UInt16Vector{});
-         return boost::make_unique<OpenFileResponseState>(openRes, std::string(), dummyPattern,
+         return std::make_unique<OpenFileResponseState>(openRes, std::string(), dummyPattern,
                pathInfo, 0, fileState, haveFileState);
       }
    }
@@ -170,7 +170,7 @@ std::unique_ptr<MirroredMessageResponseState> OpenFileMsgEx::executeLocally(Resp
    // On successful open(), fileState is not encoded in compat flags (haveFileState stays false)
    // because the client only needs it when open() is denied due to file state restrictions. We
    // don't pass a fileState here to avoid having to call sessionFile->getInode()->getFileState().
-   return boost::make_unique<OpenFileResponseState>(openRes, fileHandleID, *pattern, pathInfo,
+   return std::make_unique<OpenFileResponseState>(openRes, fileHandleID, *pattern, pathInfo,
          sessionFile->getInode()->getFileVersion(), FileState{});
 }
 

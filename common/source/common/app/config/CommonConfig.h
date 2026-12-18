@@ -2,7 +2,7 @@
 
 #include <beegfs-base/CommonConfig.common.h>
 #include <common/toolkit/ArraySlice.h>
-#include <../generated/CommonConfigFields.h>
+#include COMMON_CONFIG_HEADER_FILE
 
 class CommonConfig : public CommonConfigFields
 {

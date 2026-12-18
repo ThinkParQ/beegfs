@@ -1,15 +1,15 @@
 #pragma once
 
-#include <common/net/message/SimpleIntMsg.h>
+#include <common/net/message/PostOpIntMsg.h>
 
-class SetAttrRespMsg : public SimpleIntMsg
+class SetAttrRespMsg : public PostOpIntMsg
 {
    public:
-      SetAttrRespMsg(int result) : SimpleIntMsg(NETMSGTYPE_SetAttrResp, result)
+      SetAttrRespMsg(int result) : PostOpIntMsg(NETMSGTYPE_SetAttrResp, result)
       {
       }
 
-      SetAttrRespMsg() : SimpleIntMsg(NETMSGTYPE_SetAttrResp)
+      SetAttrRespMsg() : PostOpIntMsg(NETMSGTYPE_SetAttrResp)
       {
       }
 };

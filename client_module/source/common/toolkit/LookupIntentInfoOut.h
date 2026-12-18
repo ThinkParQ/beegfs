@@ -60,6 +60,16 @@ struct LookupIntentInfoOut
    PathInfo pathInfo;
 
    StripePattern* stripePattern;
+
+   // InvalWatch version of the dentry subscription, lifted off the response
+   // message. 0 = unversioned. Caller plumbs this to Dentry_updateCacheObjectFromRPC.
+   // (The inode counterpart rides on fhgfsStat->invalVersion.)
+   uint64_t dentryInvalVersion;
+
+   // set by the caller to ask for the parent directory's post-op stat data after a create; NULL
+   // means don't ask. parentCacheMeta->cacheId stays CACHE_ID_NONE if the meta sent none.
+   CacheObjectMetadata* parentCacheMeta;
+   fhgfs_stat* parentPostOpStat;
 };
 
 
@@ -79,6 +89,9 @@ static inline void LookupIntentInfoOut_prepare(LookupIntentInfoOut* this,
    this->openRes   = FhgfsOpsErr_INTERNAL;
 
    this->stripePattern = NULL;
+   this->dentryInvalVersion = 0;
+   this->parentCacheMeta = NULL;
+   this->parentPostOpStat = NULL;
 }
 
 void LookupIntentInfoOut_initFromRespMsg(LookupIntentInfoOut* this,
@@ -91,12 +104,24 @@ void LookupIntentInfoOut_initFromRespMsg(LookupIntentInfoOut* this,
    if (this->responseFlags & LOOKUPINTENTRESPMSG_FLAG_CREATE)
       this->createRes     = respMsg->createResult;
 
+   this->dentryInvalVersion = respMsg->dentryInvalVersion;
+
+   if (this->parentCacheMeta && respMsg->parentCacheMeta.cacheId != CACHE_ID_NONE)
+   {
+      this->parentCacheMeta->cacheId = respMsg->parentCacheMeta.cacheId;
+      this->parentCacheMeta->version = respMsg->parentCacheMeta.version;
+      StatData_getOsStat(&respMsg->parentStatData, this->parentPostOpStat);
+   }
+
    if (respMsg->responseFlags & LOOKUPINTENTRESPMSG_FLAG_STAT)
    {
       this->statRes       = respMsg->statResult;
 
       if (this->statRes == FhgfsOpsErr_SUCCESS)
+      {
          StatData_getOsStat(&respMsg->statData, this->fhgfsStat);
+         this->fhgfsStat->invalVersion = respMsg->inodeInvalVersion;
+      }
    }
 
    if (respMsg->responseFlags & LOOKUPINTENTRESPMSG_FLAG_REVALIDATE)

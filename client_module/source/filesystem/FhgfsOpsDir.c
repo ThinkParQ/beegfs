@@ -6,6 +6,7 @@
 #include <net/filesystem/FhgfsOpsRemoting.h>
 #include <filesystem/FsDirInfo.h>
 #include <filesystem/FsFileInfo.h>
+#include <filesystem/DentryCacheObject.h>
 #include <toolkit/NoAllocBufferStore.h>
 #include <common/toolkit/MetadataTk.h>
 #include <common/Common.h>
@@ -18,7 +19,8 @@
 
 #include <linux/namei.h>
 
-static int __FhgfsOps_revalidateIntent(struct inode* parentInode, struct dentry* dentry);
+static int __FhgfsOps_revalidateIntent(struct inode* parentInode, struct dentry* dentry,
+   unsigned flags);
 
 /**
  * Called when the dcache has a lookup hit (and wants to know whether the cache data
@@ -87,37 +89,66 @@ int FhgfsOps_revalidateIntent(struct dentry* dentry, struct nameidata* nameidata
    if(unlikely(Logger_getLogLevel(log) >= 5) )
       FhgfsOpsHelper_logOp(Log_SPAM, app, dentry, inode, logContext);
 
-   if(!inode || !parentInode || is_bad_inode(inode) )
-   {
-      if(inode && S_ISDIR(inode->i_mode) )
+   if(inode && is_bad_inode(inode) )
+   { // a bad inode never becomes good again => unbind the name so lookup can start over. An open
+     // file can keep this dentry alive, so release its CacheId for a recreated (parent, name).
+      if(S_ISDIR(inode->i_mode) )
       {
          if(have_submounts(dentry) )
+         {
+            Dentry_releaseCacheObject(dentry); // vfs d_invalidate() unhashes it on return 0
             goto cleanup_put_parent;
+         }
 
          shrink_dcache_parent(dentry);
       }
 
-      // dentry->d_time is updated with the current time during the first lookup,
-      // the cache is only valid if the difference of CURRENT_TIME and revalidate 
-      // time is less than the tuneENOENTCacheValidityMS from the config 
+      __FhgfsOps_dropDentry(dentry);
+      goto cleanup_put_parent;
+   }
 
-      Time_setToNowReal(&now);
-      cacheValidityMS = Config_getTuneENOENTCacheValidityMS(cfg);
-      nowTime = (now.tv_sec * 1000000000UL + now.tv_nsec);
-      if (!cacheValidityMS || ((nowTime - dentry->d_time)/1000000UL) > cacheValidityMS)
+   if(!inode || !parentInode)
+   {
+      if (parentInode && !inode
+            && Config_getSysRemoteInvalEnabled(cfg) && !App_getInvalWatchFallback(app)
+            && dentry->d_fsdata != NULL)
       {
-         d_drop(dentry);
+         if (Dentry_cacheObjectSaysValid(dentry))
+         {
+            isValid = 1;
+            atomic64_inc(&app->dentryCacheHits);
+         }
+         else
+         {
+            __FhgfsOps_dropDentry(dentry);
+            atomic64_inc(&app->dentryCacheMisses);
+         }
          goto cleanup_put_parent;
       }
+
       else
       {
-         isValid = 1;
-         goto cleanup_put_parent;
+         // dentry->d_time is updated with the current time during the first lookup,
+         // the cache is only valid if the difference of CURRENT_TIME and revalidate
+         // time is less than the tuneENOENTCacheValidityMS from the config
+         Time_setToNowReal(&now);
+         cacheValidityMS = Config_getTuneENOENTCacheValidityMS(cfg);
+         nowTime = (now.tv_sec * 1000000000UL + now.tv_nsec);
+         if (!cacheValidityMS || ((nowTime - dentry->d_time)/1000000UL) > cacheValidityMS)
+         {
+            __FhgfsOps_dropDentry(dentry);
+            goto cleanup_put_parent;
+         }
+         else
+         {
+            isValid = 1;
+            goto cleanup_put_parent;
+         }
       }
    }
 
    // active dentry => remote-stat and local-compare
-   isValid = __FhgfsOps_revalidateIntent(parentInode, dentry);
+   isValid = __FhgfsOps_revalidateIntent(parentInode, dentry, flags);
 
 cleanup_put_parent:
    // clean-up
@@ -138,7 +169,8 @@ cleanup_put_parent:
  * @return value is quasi-boolean: 0 if entry invalid, 1 if still valid (no other return values
  * allowed).
  */
-static int __FhgfsOps_revalidateIntent(struct inode* parentInode, struct dentry* dentry)
+static int __FhgfsOps_revalidateIntent(struct inode* parentInode, struct dentry* dentry,
+   unsigned flags)
 {
    const char* logContext = "__FhgfsOps_revalidateIntent";
    App* app = FhgfsOps_getApp(dentry->d_sb);
@@ -156,18 +188,31 @@ static int __FhgfsOps_revalidateIntent(struct inode* parentInode, struct dentry*
    FhgfsInode* fhgfsInode = BEEGFS_INODE(inode);
 
    bool cacheValid = FhgfsInode_isCacheValid(fhgfsInode, inode->i_mode, cfg);
-   int isValid = 0; // quasi-boolean (return value)
-   bool needDrop = false;
+   bool cachingActive = Config_getSysRemoteInvalEnabled(cfg) && !App_getInvalWatchFallback(app);
+   bool dentryCacheOK = true; // caching off or fallen back: the inode's time-based validity decides
+   CacheId  dentryCid = CACHE_ID_NONE;
+   uint64_t dentryCidVersion = 0;
    bool setStripePatternStale = false;
    FhgfsIsizeHints iSizeHints;
 
-
    FhgfsOpsHelper_logOp(Log_SPAM, app, dentry, inode, logContext);
 
-   if (cacheValid && (Config_getsysSELinuxRevalidate(cfg) != SELINUX_REVALIDATE_MODE_Always))
+   // No CacheObject means nothing watches this name (e.g. moved by our own rename). The inode's
+   // validity can't vouch for it: the inode may have been refreshed through another name.
+   // The counters are independent from the inode-level hit/miss counted by isCacheValid.
+   if (cachingActive && !IS_ROOT(dentry))
    {
-      isValid = 1;
-      return isValid;
+      dentryCacheOK = dentry->d_fsdata && Dentry_cacheObjectSaysValid(dentry);
+      if (dentry->d_fsdata)
+         atomic64_inc(dentryCacheOK ? &app->dentryCacheHits : &app->dentryCacheMisses);
+   }
+
+   // LOOKUP_REVAL means the vfs is retrying after an ESTALE, so the cache must not be trusted
+   if (cacheValid && !(flags & LOOKUP_REVAL)
+      && dentryCacheOK
+      && (Config_getsysSELinuxRevalidate(cfg) != SELINUX_REVALIDATE_MODE_Always))
+   {
+      return 1;
    }
 
    if (inode && Config_getsysSELinuxEnabled(cfg)) {
@@ -182,6 +227,7 @@ static int __FhgfsOps_revalidateIntent(struct inode* parentInode, struct dentry*
       const EntryInfo* parentInfo;
       EntryInfo* entryInfo;
       uint32_t  metaVersion;
+      CacheId  inodeCid  = CACHE_ID_NONE;
 
       FhgfsOpsErr remotingRes;
       LookupIntentInfoIn inInfo; // input data for combo-request
@@ -202,7 +248,8 @@ static int __FhgfsOps_revalidateIntent(struct inode* parentInode, struct dentry*
 
       LookupIntentInfoOut_prepare(&outInfo, NULL, &fhgfsStat);
 
-      remotingRes = FhgfsOpsRemoting_lookupIntent(app, &inInfo, &outInfo);
+      remotingRes = FhgfsOpsRemoting_lookupIntent(app, &inInfo, &outInfo,
+         &inodeCid, &dentryCid, &dentryCidVersion);
 
       // we only need to update entryInfo flags
       if (remotingRes == FhgfsOpsErr_SUCCESS && outInfo.revalidateRes == FhgfsOpsErr_SUCCESS)
@@ -213,8 +260,8 @@ static int __FhgfsOps_revalidateIntent(struct inode* parentInode, struct dentry*
 
       if (unlikely(remotingRes != FhgfsOpsErr_SUCCESS) )
       {
-         needDrop = true;
-         goto out;
+         __FhgfsOps_dropDentry(dentry);
+         return 0;
       }
 
       if (outInfo.revalidateRes == FhgfsOpsErr_PATHNOTEXISTS)
@@ -222,13 +269,18 @@ static int __FhgfsOps_revalidateIntent(struct inode* parentInode, struct dentry*
          if(unlikely(!(outInfo.responseFlags & LOOKUPINTENTRESPMSG_FLAG_REVALIDATE) ) )
             Logger_logErrFormatted(log, logContext, "Unexpected revalidate info missing: %s",
                entryInfo->fileName);
-         needDrop = true;
-         goto out;
+         __FhgfsOps_dropDentry(dentry);
+         return 0;
       }
 
       // check the stat result here and set fhgfsStatPtr accordingly
       if (outInfo.statRes == FhgfsOpsErr_SUCCESS)
+      {
          fhgfsStatPtr = &fhgfsStat; // successful, so we can use existing stat values
+         // install inode cached object only if stat was successful
+         FhgfsInode_updateCacheObjectFromRPC(fhgfsInode, app, inodeCid,
+            fhgfsStat.invalVersion, fhgfsStat.sessionEpoch);
+      }
       else if (outInfo.statRes == FhgfsOpsErr_NOTOWNER)
          fhgfsStatPtr = NULL; // stat values not available
       else if (outInfo.statRes == FhgfsOpsErr_INTERNAL 
@@ -236,14 +288,15 @@ static int __FhgfsOps_revalidateIntent(struct inode* parentInode, struct dentry*
       {
          // case when we want to invalidate the inode cache due to inode version change
          // this case will not drop the dentry 
-         // must goto out, since we set the stripe pattern to stale
+         // must return invalid, since we set the stripe pattern to stale
          setStripePatternStale = true;
          if (!FhgfsInode_getIsFileOpen(fhgfsInode, setStripePatternStale))
          {
             //Set stripe pattern to stale under fileHandlesMutex via FhgfsInode_getIsFileOpen
             //prevents possible race condition
-            // goto out if file is not open
-            goto out;
+            // return 0 "invalid" if file is not open
+            Dentry_releaseCacheObject(dentry);
+            return 0;
          }
          else
          {
@@ -261,7 +314,8 @@ static int __FhgfsOps_revalidateIntent(struct inode* parentInode, struct dentry*
             {
                invalidate_remote_inode(inode);
             }
-            goto out;
+            Dentry_releaseCacheObject(dentry);
+            return 0;
          }
       }
       else
@@ -271,20 +325,20 @@ static int __FhgfsOps_revalidateIntent(struct inode* parentInode, struct dentry*
                entryInfo->fileName);
 
          // now its getting difficult as there is an unexpected error
-         needDrop = true;
-         goto out;
+         __FhgfsOps_dropDentry(dentry);
+         return 0;
       }
    }
+
    if (!__FhgfsOps_refreshInode(app, inode, fhgfsStatPtr, &iSizeHints) )
-      isValid = 1;
-   else
-      isValid = 0;
+   {
+      Dentry_updateCacheObjectFromRPC(dentry, app, dentryCid, dentryCidVersion,
+         fhgfsStat.sessionEpoch);
+      return 1;
+   }
 
-out:
-   if (needDrop)
-      d_drop(dentry);
-
-   return isValid;
+   Dentry_releaseCacheObject(dentry);
+   return 0;
 }
 
 /**
@@ -313,6 +367,15 @@ static
    }
 
    return shouldBeDeleted;
+}
+
+/**
+ * Detach and free the dentry's CacheObject. 
+ * The storage is now owned by DentryCacheObject via Dentry_updateCacheObjectFromRPC.
+ */
+static void FhgfsOps_releaseDentry(struct dentry* dentry)
+{
+   Dentry_releaseCacheObject(dentry);
 }
 
 /*
@@ -350,5 +413,6 @@ struct dentry_operations fhgfs_dentry_ops =
 {
    .d_revalidate   = FhgfsOps_revalidateIntent,
    .d_delete       = FhgfsOps_deleteDentry,
+   .d_release      = FhgfsOps_releaseDentry,
 };
 

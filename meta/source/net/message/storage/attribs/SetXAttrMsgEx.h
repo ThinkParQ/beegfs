@@ -7,7 +7,7 @@
 class SetXAttrMsgEx : public MirroredMessage<SetXAttrMsg, std::tuple<FileIDLock, FileIDLock>>
 {
    public:
-      typedef ErrorCodeResponseState<SetXAttrRespMsg, NETMSGTYPE_SetXAttr> ResponseState;
+      typedef PostOpResponseState<SetXAttrRespMsg, NETMSGTYPE_SetXAttr> ResponseState;
 
       virtual bool processIncoming(ResponseContext& ctx) override;
 

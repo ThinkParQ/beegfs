@@ -13,14 +13,14 @@ typedef struct NodeTreeIter NodeTreeIter;
 
 
 
-extern void NodeTree_init(NodeTree* this);
-extern void NodeTree_uninit(NodeTree* this);
+void NodeTree_init(NodeTree* this);
+void NodeTree_uninit(NodeTree* this);
 
-extern Node* NodeTree_find(NodeTree* this, NumNodeID nodeNumID);
-extern Node* NodeTree_getNext(NodeTree* this, Node* node);
+Node* NodeTree_find(NodeTree* this, NumNodeID nodeNumID);
+Node* NodeTree_getNext(NodeTree* this, Node* node);
 
-extern bool NodeTree_insert(NodeTree* this, NumNodeID nodeNumID, Node* node);
-extern bool NodeTree_erase(NodeTree* this, NumNodeID nodeNumID);
+bool NodeTree_insert(NodeTree* this, NumNodeID nodeNumID, Node* node);
+bool NodeTree_erase(NodeTree* this, NumNodeID nodeNumID);
 
 
 static inline void NodeTreeIter_init(NodeTreeIter* this, NodeTree* tree);

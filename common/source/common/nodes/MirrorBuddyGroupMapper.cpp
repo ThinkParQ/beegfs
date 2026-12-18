@@ -1,5 +1,4 @@
 #include <common/app/log/LogContext.h>
-#include <common/nodes/MirrorBuddyGroupCreator.h>
 #include <common/toolkit/MapTk.h>
 #include <common/nodes/TargetStateStore.h>
 
@@ -453,17 +452,6 @@ void MirrorBuddyGroupMapper::attachMetaCapacityPools(NodeCapacityPools* capacity
    RWLockGuard safeLock(rwlock, SafeRWLock_WRITE);
 
    this->metaCapacityPools = capacityPools;
-}
-
-/**
- * node store is only used for metadata nodes to check for their existence when adding them to a
- * BMG
- */
-void MirrorBuddyGroupMapper::attachNodeStore(NodeStore* usableNodes)
-{
-   RWLockGuard safeLock(rwlock, SafeRWLock_WRITE);
-
-   this->usableNodes = usableNodes;
 }
 
 /**

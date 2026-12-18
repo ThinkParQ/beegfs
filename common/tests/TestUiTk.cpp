@@ -4,7 +4,7 @@
 
 #include <gtest/gtest.h>
 
-bool testQuestion(const std::string& answer, boost::optional<bool> defaultAnswer=boost::none)
+bool testQuestion(const std::string& answer, std::optional<bool> defaultAnswer=std::nullopt)
 {
    std::stringstream input(answer);
    return uitk::userYNQuestion("Test", defaultAnswer, input);

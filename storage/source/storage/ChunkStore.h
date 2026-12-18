@@ -12,9 +12,6 @@
 #include "ChunkDir.h"
 
 
-#define PATH_DEPTH_IDENTIFIER 'l' // we use 'l' (level) instead of 'd', as d is part of hex numbers
-
-
 class ChunkDir;
 
 typedef AtomicObjectReferencer<ChunkDir*> ChunkDirReferencer;
@@ -43,7 +40,6 @@ class ChunkStore
          this->clearStoreUnlocked();
       }
 
-      bool dirInStoreUnlocked(std::string dirID);
       ChunkDir* referenceDir(std::string dirID);
       void releaseDir(std::string dirID);
 

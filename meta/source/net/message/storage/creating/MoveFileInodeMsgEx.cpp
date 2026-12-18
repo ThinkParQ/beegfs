@@ -1,4 +1,5 @@
 #include <common/net/message/storage/creating/MoveFileInodeRespMsg.h>
+#include <components/InvalWatch.h>
 #include "MoveFileInodeMsgEx.h"
 
 std::tuple<FileIDLock, ParentNameLock, FileIDLock> MoveFileInodeMsgEx::lock(EntryLockStore& store)
@@ -38,7 +39,7 @@ std::unique_ptr<MirroredMessageResponseState> MoveFileInodeMsgEx::executeLocally
    if (getMode() == FileInodeMode::MODE_INVALID)
    {
       // invalid operation requested
-      return boost::make_unique<ResponseState>(std::move(resp));
+      return std::make_unique<ResponseState>(std::move(resp));
    }
 
    EntryInfo* fromFileInfo = getFromFileEntryInfo();
@@ -48,6 +49,10 @@ std::unique_ptr<MirroredMessageResponseState> MoveFileInodeMsgEx::executeLocally
    if (getCreateHardlink())
    {
       std::tie(retVal, linkCount) = metaStore->makeNewHardlink(fromFileInfo);
+
+      // nlink changed; the sender owns the new link's directory, not this inode
+      if (retVal == FhgfsOpsErr_SUCCESS && !isSecondary)
+         invalidate_target_by_entryid(fromFileInfo->getEntryID());
    }
    else
    {
@@ -65,7 +70,7 @@ std::unique_ptr<MirroredMessageResponseState> MoveFileInodeMsgEx::executeLocally
 
    resp.setResult(retVal);
    resp.setHardlinkCount(linkCount);
-   return boost::make_unique<ResponseState>(std::move(resp));
+   return std::make_unique<ResponseState>(std::move(resp));
 }
 
 void MoveFileInodeMsgEx::forwardToSecondary(ResponseContext& ctx)

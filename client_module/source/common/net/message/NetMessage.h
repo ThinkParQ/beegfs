@@ -22,8 +22,6 @@
 #define NETMSG_PREFIX            ((0x42474653ULL << 32) + BEEGFS_DATA_VERSION)
 #define NETMSG_MIN_LENGTH        NETMSG_HEADER_LENGTH
 #define NETMSG_HEADER_LENGTH     40 /* length of the header (see struct NetMessageHeader) */
-#define NETMSG_MAX_MSG_SIZE      1048576 // 1MB
-#define NETMSG_MAX_PAYLOAD_SIZE  ((unsigned)(NETMSG_MAX_MSG_SIZE - NETMSG_HEADER_LENGTH))
 
 #define NETMSG_DEFAULT_USERID    (~0) // non-zero to avoid mixing up with root userID
 
@@ -44,11 +42,11 @@ static inline void NETMESSAGE_FREE(NetMessage* this);
 static inline void NetMessage_init(NetMessage* this, unsigned short msgType,
    const struct NetMessageOps* ops);
 
-extern void __NetMessage_deserializeHeader(DeserializeCtx* ctx, struct NetMessageHeader* outHeader);
-extern void __NetMessage_serializeHeader(NetMessage* this, SerializeCtx* ctx, bool zeroLengthField);
+void __NetMessage_deserializeHeader(DeserializeCtx* ctx, struct NetMessageHeader* outHeader);
+void __NetMessage_serializeHeader(NetMessage* this, SerializeCtx* ctx, bool zeroLengthField);
 
-extern void _NetMessage_serializeDummy(NetMessage* this, SerializeCtx* ctx);
-extern bool _NetMessage_deserializeDummy(NetMessage* this, DeserializeCtx* ctx);
+void _NetMessage_serializeDummy(NetMessage* this, SerializeCtx* ctx);
+bool _NetMessage_deserializeDummy(NetMessage* this, DeserializeCtx* ctx);
 
 
 static inline unsigned NetMessage_extractMsgLengthFromBuf(const char* recvBuf);
@@ -56,9 +54,9 @@ static inline bool NetMessage_serialize(NetMessage* this, char* buf, size_t bufL
 static inline bool NetMessage_checkHeaderFeatureFlagsCompat(NetMessage* this);
 
 // virtual functions
-extern bool NetMessage_processIncoming(NetMessage* this, struct App* app,
+bool NetMessage_processIncoming(NetMessage* this, struct App* app,
    struct sockaddr_in6* fromAddr, struct Socket* sock, char* respBuf, size_t bufLen);
-extern unsigned NetMessage_getSupportedHeaderFeatureFlagsMask(NetMessage* this);
+unsigned NetMessage_getSupportedHeaderFeatureFlagsMask(NetMessage* this);
 
 // getters & setters
 static inline unsigned short NetMessage_getMsgType(NetMessage* this);

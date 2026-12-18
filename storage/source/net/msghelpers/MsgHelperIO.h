@@ -1,113 +1,59 @@
 #pragma once
 
-#include <app/config/Config.h>
-#include <app/App.h>
 #include <common/Common.h>
-#include <program/Program.h>
+#include <session/FdModeSwitch.h>
+
+#include <filesystem>
+
+#include <sys/uio.h>
 
 /* The kernel has a weird read-ahead size limitation, but from userspace only. If this ever will
  * be abondoned, we need to make a config option for those future kernels. */
 #define MAX_KERNEL_READAHEAD (2 * 1024 * 1024)
 
+/* Upper bound on iovec entries any helper in this file accepts or produces. A socket borrow
+   coalesces adjacent receive buffers, which arrive in posting order, so it typically yields one or
+   two entries (two when it wraps around the end of the buffer ring), and it stops early rather
+   than exceed this. */
+#define MSGHELPER_MAX_IOVCNT 64
 
-#if ( (_XOPEN_SOURCE >= 700 && _POSIX_C_SOURCE >= 200809L) && (defined (AT_SYMLINK_NOFOLLOW) ) )
-        #define MsgHelperIO_USE_UTIMENSAT
-#endif
+/* Largest O_DIRECT alignment the RMW helpers support; their stack scratch block has this size. */
+#define MSGHELPER_MAX_DIO_ALIGN 4096
 
-// positions in struct timeval and struct timespec
-#define MsgHelperIO_ATIME_POS 0
-#define MsgHelperIO_MTIME_POS 1
-
-#ifndef UTIME_OMIT
-#define UTIME_OMIT   ((1l << 30) - 2l)
-#endif
-
-
-/**
- * Wrappers for basic IO syscalls.
- *
- * This class has no really good reason to exist since we do no longer have the SingleIOWorker,
- * which was based on not directly calling the syscalls from the current thread.
- * However, it's still nice to have this central place for IO routines and since it doesn't impose
- * any overhead, we just keep it for now.
- */
-class MsgHelperIO
+namespace MsgHelperIO
 {
-   public:
-      
-      
-   private:
-      MsgHelperIO() {}
-      
-      
-   public:
-      // inliners
-      static int open(const char* pathname, int flags, mode_t mode)
+      // True if `align` is a power of two in [512, MSGHELPER_MAX_DIO_ALIGN].
+      inline bool isSupportedDIOAlign(size_t align)
       {
-         return ::open(pathname, flags, mode);
+         return align >= 512 && align <= MSGHELPER_MAX_DIO_ALIGN && !(align & (align - 1));
       }
 
-      static int openat(const int dirFD, const char* pathname, int flags, mode_t mode)
-      {
-         return ::openat(dirFD, pathname, flags, mode);
-      }
-
-      static int close(int fd)
-      {
-         return ::close(fd);
-      }
-      
-      static ssize_t read(int fd, void* buf, size_t count)
-      {
-         return ::read(fd, buf, count);
-      }
-
-      static ssize_t pread(int fd, void* buf, size_t count, off_t offset)
-      {
-         return ::pread(fd, buf, count, offset);
-      }
-
-      static ssize_t write(int fd, const void* buf, size_t count)
-      {
-         return ::write(fd, buf, count);
-      }
-
-      static ssize_t pwrite(int fd, const void* buf, size_t count, off_t offset)
-      {
-         return ::pwrite(fd, buf, count, offset);
-      }
-
-
-      static off_t lseek(int fd, off_t offset, int whence)
-      {
-         return ::lseek(fd, offset, whence);
-      }
-      
-      static int fsync(int fd)
-      {
-         return ::fsync(fd);
-      }
+      /**
+       * O_DIRECT alignment (max of offset and memory alignment) of the file system holding the
+       * directory `dirFD`, 0 if O_DIRECT is unsupported or the alignment can't be determined.
+       *
+       * STATX_DIOALIGN (Linux >= 6.1) is only reported for regular files, so an O_TMPFILE in the
+       * directory is queried. Without it, the logical block size of the block device underlying
+       * `dirPath` is used.
+       */
+      size_t detectDirectIOAlignment(int dirFD, const std::filesystem::path& dirPath);
 
       /**
        * Sync a given range of the given fd.
        *
-       * Note: This is a linux specific call, which appeared in linux-2.6.17 and glibc 2.6
-       * (so it is not available in SLES10/RHEL5).
+       * Note: This is a linux specific call, which appeared in linux-2.6.17 and glibc 2.6.
+       * Should be available in all of our supported platforms.
        */
-      static int syncFileRange(int fd, off64_t offset, off64_t nbytes)
+      inline int syncFileRange(int fd, off64_t offset, off64_t nbytes)
       {
-         #ifdef CONFIG_DISTRO_HAS_SYNC_FILE_RANGE
-            return sync_file_range(fd, offset, nbytes, SYNC_FILE_RANGE_WRITE);
-         #else
-            return 0;
-         #endif
+         return sync_file_range(fd, offset, nbytes, SYNC_FILE_RANGE_WRITE);
       }
 
       /**
        * Advise the kernel to read-ahead the given amount of data. Especially for block based
        * file systems this is an asynchronous call one the IO has reached the bio layer.
        */
-      static int readAhead(int fd, off_t offset, off_t remainingLen)
+      inline int readAhead(int fd, off_t offset, off_t remainingLen)
       {
          int raRes = 0;
 
@@ -130,7 +76,7 @@ class MsgHelperIO
       /**
        * Simulate non-existing truncateat()
        */
-      static int truncateAt(const int dirFD, const char *path, const off_t length)
+      inline int truncateAt(const int dirFD, const char *path, const off_t length)
       {
          int fd = ::openat(dirFD, path, O_WRONLY);
          if (fd == -1)
@@ -148,46 +94,44 @@ class MsgHelperIO
          return retVal;
       }
 
-      static int utimensat(int dirFD, const char *path, const struct timespec timeSpec[2],
-         int flags)
-      {
-#ifdef MsgHelperIO_USE_UTIMENSAT
-         return ::utimensat(dirFD, path, timeSpec, flags);
-#else
-         struct timeval timeVal[2];
+   /**
+    * Synchronous write helper, handles short-writes and propagates error via outErrno.
+    */
+   ssize_t writeAllSync(int fd, const char* buf, size_t count, off_t offset, int& outErrno);
 
-         /* note: Below we rely on the fact that at least either atime or mtime are to be set.
-          *       futimesat() is an intermediate linux only call, deprecated by utimensat, but
-          *       it is available on SLES10 and RHEL5, so we can use it for these old platforms
-          *       where utimensat() was not available yet.  */
+   /**
+    * O_DIRECT write for an aligned client offsets.
+    *
+    * `writeDirectRMW(fd, buf, ...)` is a thin wrapper that builds a one-entry iovec.
+    */
+   ssize_t writeDirectRMWv(int fd, const struct iovec* iov, int iovcnt, size_t count,
+      off_t offset, const size_t blockSize, int& outErrno);
 
-         if (timeSpec[MsgHelperIO_ATIME_POS].tv_nsec == UTIME_OMIT)
-         {  /* atime is not supposed to be set, correct would be to stat the current atime and then
-             * to set this value here. For now we simply set the mtime */
-            timeVal[MsgHelperIO_ATIME_POS].tv_sec  = timeSpec[MsgHelperIO_MTIME_POS].tv_sec;
-            timeVal[MsgHelperIO_ATIME_POS].tv_usec = timeSpec[MsgHelperIO_MTIME_POS].tv_nsec / 1000;
-         }
-         else
-         {  // client request an atime update
-            timeVal[MsgHelperIO_ATIME_POS].tv_sec  = timeSpec[MsgHelperIO_ATIME_POS].tv_sec;
-            timeVal[MsgHelperIO_ATIME_POS].tv_usec = timeSpec[MsgHelperIO_ATIME_POS].tv_nsec / 1000;
-         }
+   ssize_t writeDirectRMW(int fd, char* buf, size_t count, off_t offset,
+      const size_t blockSize, int& outErrno);
 
-         if (timeSpec[MsgHelperIO_MTIME_POS].tv_nsec == UTIME_OMIT)
-         {  /* similar to atime above, but this time mtime is not supposed to be set, we use the
-             * the atime value instead */
-            timeVal[MsgHelperIO_MTIME_POS].tv_sec  = timeSpec[MsgHelperIO_ATIME_POS].tv_sec;
-            timeVal[MsgHelperIO_MTIME_POS].tv_usec = timeSpec[MsgHelperIO_ATIME_POS].tv_nsec / 1000;
-         }
-         else
-         {  // client request an mtime update
-            timeVal[MsgHelperIO_MTIME_POS].tv_sec  = timeSpec[MsgHelperIO_MTIME_POS].tv_sec;
-            timeVal[MsgHelperIO_MTIME_POS].tv_usec = timeSpec[MsgHelperIO_MTIME_POS].tv_nsec / 1000;
-         }
+   /**
+    * O_DIRECT write for a misaligned client offset.
+    *
+    * HEAD-block prefix and any aligned middle blocks are merged into a single caller-provided staging buffer;
+    * with the client data pre-placed at [headOff..headOff+count) so this helper can patch the HEAD prefix in place.
+    *
+    * Return value semantics match writeDirectRMW: client bytes written, or -1 on
+    * failure-before-any-byte-landed with outErrno set. Partial returns set outErrno
+    * via writeAllSync's contract.
+    */
+   ssize_t writeDirectRMWShifted(int fd, char* buf, size_t count, off_t offset,
+      const size_t blockSize, int& outErrno);
 
-         return ::futimesat(dirFD, path, timeVal);
-
-#endif
-      }
+   /**
+    * Direct write of `count` client bytes at `offset`, with the client bytes at
+    * buf[offset % blockSize ..]. Dispatches to writeDirectRMW or writeDirectRMWShifted, except
+    * for a sub-block TAIL whose block crosses EOF: that one is written buffered, so the file
+    * never grows past the end of the write.
+    *
+    * Takes the fd mode guards itself. The caller must hold the chunk lock exclusively whenever
+    * the write ends mid-block, so EOF cannot move between the fstat and the TAIL write.
+    */
+   ssize_t writeDirect(FdModeSwitch& modeSwitch, int fd, char* buf, size_t count,
+      off_t offset, const size_t blockSize, int& outErrno);
 };
-

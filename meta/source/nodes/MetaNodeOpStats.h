@@ -1,7 +1,7 @@
 #pragma once
 
 #include <common/nodes/OpCounter.h>
-#include <common/threading/SafeRWLock.h>
+#include <common/threading/UniqueRWLock.h>
 #include <common/nodes/Node.h>
 #include <common/nodes/NodeOpStats.h>
 
@@ -20,7 +20,7 @@ class MetaNodeOpStats : public NodeOpStats
        */
       void updateNodeOp(const IPAddress& nodeIP, MetaOpCounterTypes opType, unsigned userID)
       {
-         SafeRWLock safeLock(&lock, SafeRWLock_READ);
+         UniqueRWLock safeLock(lock, SafeRWLock_READ);
 
          uint128_t cookieIP = nodeIP.toUint128();
          NodeOpCounterMapIter nodeIter = clientCounterMap.find(cookieIP);
@@ -48,8 +48,6 @@ class MetaNodeOpStats : public NodeOpStats
 
          nodeIter->second.increaseOpCounter(opType);
          userIter->second.increaseOpCounter(opType);
-
-         safeLock.unlock();
       }
 };
 

@@ -21,7 +21,7 @@ TEST_F(TestSerialization, sessionSerialization)
       bufLen = ser.size();
    }
 
-   boost::scoped_array<char> buf(new char[bufLen]);
+   auto buf = std::make_unique<char[]>(bufLen);
 
    Serializer ser(buf.get(), bufLen);
    sessionStore.serialize(ser);

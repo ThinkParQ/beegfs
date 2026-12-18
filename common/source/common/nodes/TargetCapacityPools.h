@@ -106,24 +106,6 @@ class TargetCapacityPools
       static NumNodeID getNodeIDFromTargetID(uint16_t targetID, const TargetMap& targetMap);
 
 
-   public:
-      // getters & setters
-
-      bool getDynamicPoolsEnabled() const
-      {
-         return this->dynamicPoolsEnabled;
-      }
-
-      const DynamicPoolLimits& getPoolLimitsSpace() const
-      {
-         return poolLimitsSpace;
-      }
-
-      const DynamicPoolLimits& getPoolLimitsInodes() const
-      {
-         return poolLimitsInodes;
-      }
-
    private:
       // template inliners
 

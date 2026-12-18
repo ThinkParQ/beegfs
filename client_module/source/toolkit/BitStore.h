@@ -21,17 +21,17 @@ static inline void BitStore_init(BitStore* this, bool setZero);
 static inline void BitStore_initWithSizeAndReset(BitStore* this, unsigned size);
 static inline void BitStore_uninit(BitStore* this);
 
-extern void BitStore_setBit(BitStore* this, unsigned bitIndex, bool isSet);
+void BitStore_setBit(BitStore* this, unsigned bitIndex, bool isSet);
 
-extern void BitStore_setSize(BitStore* this, unsigned newSize);
-extern void BitStore_clearBits(BitStore* this);
+void BitStore_setSize(BitStore* this, unsigned newSize);
+void BitStore_clearBits(BitStore* this);
 
-extern void BitStore_serialize(SerializeCtx* ctx, const BitStore* this);
-extern bool BitStore_deserializePreprocess(DeserializeCtx* ctx, const char** outBitStoreStart);
-extern void BitStore_deserialize(BitStore* this, DeserializeCtx* ctx);
+void BitStore_serialize(SerializeCtx* ctx, const BitStore* this);
+bool BitStore_deserializePreprocess(DeserializeCtx* ctx, const char** outBitStoreStart);
+void BitStore_deserialize(BitStore* this, DeserializeCtx* ctx);
 
-extern void BitStore_copy(BitStore* this, BitStore* other);
-extern void BitStore_copyThreadSafe(BitStore* this, const BitStore* other);
+void BitStore_copy(BitStore* this, BitStore* other);
+void BitStore_copyThreadSafe(BitStore* this, const BitStore* other);
 
 // public inliners
 

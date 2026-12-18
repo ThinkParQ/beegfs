@@ -21,7 +21,7 @@ NodeStoreResult NodeStoreMgmtEx::addOrUpdateNodeEx(std::shared_ptr<Node> node, N
    {
       NicAddressList nicList = node->getNicList();
 
-      node = boost::make_unique<MgmtNodeEx>(nodeID, nodeNumID, node->getPortUDP(),
+      node = std::make_unique<MgmtNodeEx>(nodeID, nodeNumID, node->getPortUDP(),
             node->getPortTCP(), nicList);
    }
 

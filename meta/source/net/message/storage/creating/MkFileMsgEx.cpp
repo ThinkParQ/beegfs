@@ -3,9 +3,11 @@
 #include <common/toolkit/MessagingTk.h>
 #include <common/storage/StatData.h>
 #include <components/FileEventLogger.h>
+#include <components/InvalWatch.h>
 #include <net/msghelpers/MsgHelperMkFile.h>
 #include <common/storage/Path.h>
 #include <program/Program.h>
+#include <net/msghelpers/MsgHelperStat.h>
 #include "MkFileMsgEx.h"
 
 std::tuple<FileIDLock, ParentNameLock, FileIDLock> MkFileMsgEx::lock(EntryLockStore& store)
@@ -72,15 +74,15 @@ std::unique_ptr<MirroredMessageResponseState> MkFileMsgEx::executeLocally(Respon
    if (isSecondary)
       return executeSecondary();
    else
-      return executePrimary();
+      return executePrimary(ctx);
 }
 
-std::unique_ptr<MkFileMsgEx::ResponseState> MkFileMsgEx::executePrimary()
+std::unique_ptr<MkFileMsgEx::ResponseState> MkFileMsgEx::executePrimary(ResponseContext& ctx)
 {
    DirInode* dir = Program::getApp()->getMetaStore()->referenceDir(
          getParentInfo()->getEntryID(), getParentInfo()->getIsBuddyMirrored(), true);
    if (!dir)
-      return boost::make_unique<ResponseState>(FhgfsOpsErr_PATHNOTEXISTS, entryInfo);
+      return std::make_unique<ResponseState>(FhgfsOpsErr_PATHNOTEXISTS, entryInfo);
 
    FhgfsOpsErr mkRes;
    if (isMsgHeaderFeatureFlagSet(MKFILEMSG_FLAG_STORAGEPOOLID))
@@ -109,7 +111,20 @@ std::unique_ptr<MkFileMsgEx::ResponseState> MkFileMsgEx::executePrimary()
       logEvent(Program::getApp()->getFileEventLogger(), *getFileEvent(), eventCtx);
    }
 
-   return boost::make_unique<ResponseState>(mkRes, entryInfo);
+   if (mkRes == FhgfsOpsErr_SUCCESS)
+      invalidate_dentry_by_parent_entryid(getParentInfo()->getEntryID(), getNewName());
+
+   auto response = std::make_unique<ResponseState>(mkRes, entryInfo);
+   CacheObjectMetadata cacheMeta;
+   StatData statData;
+
+   // the parent's post-op attributes so the client doesn't refetch it
+   if (mkRes == FhgfsOpsErr_SUCCESS
+         && isMsgHeaderCompatFeatureFlagSet(MKFILEMSG_COMPAT_FLAG_POSTOPSTAT)
+         && MsgHelperStat::postOpStat(ctx, getParentInfo(), getMsgHeaderUserID(), cacheMeta, statData) )
+      response->setPostOpStat(cacheMeta, statData);
+
+   return response;
 }
 
 std::unique_ptr<MkFileMsgEx::ResponseState> MkFileMsgEx::executeSecondary()
@@ -121,7 +136,7 @@ std::unique_ptr<MkFileMsgEx::ResponseState> MkFileMsgEx::executeSecondary()
    DirInode* dir = Program::getApp()->getMetaStore()->referenceDir(
          getParentInfo()->getEntryID(), getParentInfo()->getIsBuddyMirrored(), true);
    if (!dir)
-      return boost::make_unique<ResponseState>(FhgfsOpsErr_PATHNOTEXISTS, entryInfo);
+      return std::make_unique<ResponseState>(FhgfsOpsErr_PATHNOTEXISTS, entryInfo);
 
    FhgfsOpsErr mkRes = MsgHelperMkFile::mkFile(*dir, &mkDetails, &getPreferredNodes(),
       getNumTargets(), getChunkSize(), stripePattern, getRemoteStorageTarget(), &entryInfo, &inodeData);
@@ -131,7 +146,7 @@ std::unique_ptr<MkFileMsgEx::ResponseState> MkFileMsgEx::executeSecondary()
 
    Program::getApp()->getMetaStore()->releaseDir(dir->getID());
 
-   return boost::make_unique<ResponseState>(mkRes, entryInfo);
+   return std::make_unique<ResponseState>(mkRes, entryInfo);
 }
 
 void MkFileMsgEx::forwardToSecondary(ResponseContext& ctx)

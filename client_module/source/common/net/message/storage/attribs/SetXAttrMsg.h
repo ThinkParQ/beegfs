@@ -4,6 +4,9 @@
 #include <common/net/message/NetMessage.h>
 #include <common/storage/EntryInfo.h>
 
+// ask for the entry's post-op stat data in the response (older metas ignore it)
+#define SETXATTRMSG_COMPAT_FLAG_POSTOPSTAT 1
+
 struct SetXAttrMsg;
 typedef struct SetXAttrMsg SetXAttrMsg;
 
@@ -13,7 +16,7 @@ static inline void SetXAttrMsg_initFromEntryInfoNameValueAndSize(SetXAttrMsg* th
       const int flags);
 
 // virtual functions
-extern void SetXAttrMsg_serializePayload(NetMessage* this, SerializeCtx* ctx);
+void SetXAttrMsg_serializePayload(NetMessage* this, SerializeCtx* ctx);
 
 struct SetXAttrMsg
 {

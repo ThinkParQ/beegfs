@@ -11,6 +11,9 @@
 #define MKFILEMSG_FLAG_STORAGEPOOLID      2 /* msg contains a storage pool ID to override parent */
 #define MKFILEMSG_FLAG_HAS_EVENT          4 /* contains file event logging information */
 
+// client asks for the parent directory's post-op stat data in the response (older metas ignore it)
+#define MKFILEMSG_COMPAT_FLAG_POSTOPSTAT 1
+
 class MkFileMsg : public MirroredMessageBase<MkFileMsg>
 {
    public:

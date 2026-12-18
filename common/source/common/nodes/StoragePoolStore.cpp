@@ -127,36 +127,6 @@ std::pair<FhgfsOpsErr, StoragePoolId> StoragePoolStore::createPool(StoragePoolId
    }
 }
 
-/*
- * moves a target from one pool to another
- *
- * @param fromPoolId
- * @param toPoolId
- * @param targetId
- *
- * @return FhgfsOpsErr_UNKNOWNPOOL if sourcePoolId or destinationPoolId unknown,
- * FhgfsOpsErr_UNKNOWNTARGET if target is not in source pool, FhgfsOpsErr_SUCCESS on successful
- * move
- */
-FhgfsOpsErr StoragePoolStore::moveTarget(StoragePoolId fromPoolId, StoragePoolId toPoolId,
-   uint16_t targetId)
-{
-   RWLockGuard lock(rwlock, SafeRWLock_READ);
-
-   StoragePoolPtr fromPool = getPoolUnlocked(fromPoolId);
-   StoragePoolPtr toPool = getPoolUnlocked(toPoolId);
-
-   if (!fromPool || !toPool)
-      return FhgfsOpsErr_UNKNOWNPOOL;
-
-   bool mvRes = moveTargetUnlocked(fromPool, toPool, targetId);
-
-   if (!mvRes)
-      return FhgfsOpsErr_UNKNOWNTARGET;
-
-   return FhgfsOpsErr_SUCCESS;
-}
-
 bool StoragePoolStore::moveTargetUnlocked(StoragePoolPtr fromPool, StoragePoolPtr toPool,
    uint16_t targetId)
 {
@@ -177,25 +147,6 @@ bool StoragePoolStore::moveTargetUnlocked(StoragePoolPtr fromPool, StoragePoolPt
    toPool->addTarget(targetId, nodeId);
 
    return true;
-}
-
-FhgfsOpsErr StoragePoolStore::moveBuddyGroup(StoragePoolId fromPoolId, StoragePoolId toPoolId,
-   uint16_t buddyGroupId)
-{
-   RWLockGuard lock(rwlock, SafeRWLock_READ);
-
-   StoragePoolPtr fromPool = getPoolUnlocked(fromPoolId);
-   StoragePoolPtr toPool = getPoolUnlocked(toPoolId);
-
-   if (!fromPool || !toPool)
-      return FhgfsOpsErr_UNKNOWNPOOL;
-
-   const bool mvRes = moveBuddyGroupUnlocked(fromPool, toPool, buddyGroupId);
-
-   if (!mvRes)
-      return FhgfsOpsErr_UNKNOWNTARGET;
-
-   return FhgfsOpsErr_SUCCESS;
 }
 
 /*
@@ -258,21 +209,6 @@ bool StoragePoolStore::moveBuddyGroupUnlocked(StoragePoolPtr fromPool, StoragePo
    }
 
    return true;
-}
-
-FhgfsOpsErr StoragePoolStore::setPoolDescription(StoragePoolId poolId,
-   const std::string& newDescription)
-{
-   RWLockGuard lock(rwlock, SafeRWLock_READ);
-
-   StoragePoolPtr pool = getPoolUnlocked(poolId);
-
-   if (!pool)
-      return FhgfsOpsErr_UNKNOWNPOOL;
-
-   pool->setDescription(newDescription);
-
-   return FhgfsOpsErr_SUCCESS;
 }
 
 /*
@@ -504,15 +440,6 @@ StoragePoolPtrVec StoragePoolStore::getPoolsAsVec() const
       outVec.push_back(it->second);
 
    return outVec;
-}
-
-bool StoragePoolStore::poolExists(StoragePoolId id) const
-{
-   RWLockGuard lock(rwlock, SafeRWLock_READ);
-
-   auto it = storagePools.find(id);
-
-   return it != storagePools.end();
 }
 
 void StoragePoolStore::syncFromVector(const StoragePoolPtrVec& storagePoolVec)

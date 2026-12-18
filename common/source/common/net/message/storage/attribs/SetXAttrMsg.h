@@ -4,6 +4,9 @@
 #include <common/storage/EntryInfo.h>
 #include <common/storage/StatData.h>
 
+// client asks for the entry's post-op stat data in the response (older metas ignore it)
+#define SETXATTRMSG_COMPAT_FLAG_POSTOPSTAT 1
+
 class SetXAttrMsg : public MirroredMessageBase<SetXAttrMsg>
 {
    friend class AbstractNetMessageFactory;

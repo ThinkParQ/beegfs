@@ -6,11 +6,6 @@
 #include <common/storage/quota/QuotaData.h>
 
 
-#define SETEXCEEDEDQUOTAMSG_MAX_SIZE_FOR_QUOTA_DATA   ( (unsigned)(NETMSG_MAX_PAYLOAD_SIZE - 1024) )
-#define SETEXCEEDEDQUOTAMSG_MAX_ID_COUNT              ( (unsigned) \
-   ( (SETEXCEEDEDQUOTAMSG_MAX_SIZE_FOR_QUOTA_DATA - (2 * sizeof(int) ) ) / sizeof(unsigned) ) )
-
-
 class SetExceededQuotaMsg: public NetMessageSerdes<SetExceededQuotaMsg>
 {
    friend class TestSerialization;

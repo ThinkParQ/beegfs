@@ -1,7 +1,7 @@
 #ifndef HARDLINKRESPMSG_H_
 #define HARDLINKRESPMSG_H_
 
-#include <common/net/message/SimpleIntMsg.h>
+#include <common/net/message/PostOpIntMsg.h>
 
 
 struct HardlinkRespMsg;
@@ -14,18 +14,18 @@ static inline int HardlinkRespMsg_getValue(HardlinkRespMsg* this);
 
 struct HardlinkRespMsg
 {
-   SimpleIntMsg simpleIntMsg;
+   PostOpIntMsg postOpIntMsg;
 };
 
 
 void HardlinkRespMsg_init(HardlinkRespMsg* this)
 {
-   SimpleIntMsg_init( (SimpleIntMsg*)this, NETMSGTYPE_HardlinkResp);
+   PostOpIntMsg_init( (PostOpIntMsg*)this, NETMSGTYPE_HardlinkResp);
 }
 
 int HardlinkRespMsg_getValue(HardlinkRespMsg* this)
 {
-   return SimpleIntMsg_getValue( (SimpleIntMsg*)this);
+   return PostOpIntMsg_getValue( (PostOpIntMsg*)this);
 }
 
 

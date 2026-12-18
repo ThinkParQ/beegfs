@@ -16,8 +16,8 @@ typedef struct MapTargetsMsgEx MapTargetsMsgEx;
 static inline void MapTargetsMsgEx_init(MapTargetsMsgEx* this);
 
 // virtual functions
-extern bool MapTargetsMsgEx_deserializePayload(NetMessage* this, DeserializeCtx* ctx);
-extern bool __MapTargetsMsgEx_processIncoming(NetMessage* this, struct App* app,
+bool MapTargetsMsgEx_deserializePayload(NetMessage* this, DeserializeCtx* ctx);
+bool __MapTargetsMsgEx_processIncoming(NetMessage* this, struct App* app,
    struct sockaddr_in6* fromAddr, struct Socket* sock, char* respBuf, size_t bufLen);
 
 // getters & setters

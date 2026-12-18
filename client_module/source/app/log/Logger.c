@@ -267,6 +267,22 @@ void __Logger_setCurrentOutputPID(Logger* this, pid_t pid)
    Mutex_unlock(&this->multiLockMutex);
 }
 
+void __Logger_vprintk(Logger *log, LogLevel level, const char *fmt, va_list ap)
+{
+   // No comm(pid) — kernel convention is to use stable instance identifiers
+   // in the message (e.g. "Inval1:") rather than transient thread names,
+   // which are unreliable when called from a different thread context.
+   if (level <= Logger_getLogLevel(log))
+      vprintk(fmt, ap);
+}
+
+void __Logger_printk(Logger *log, LogLevel level, const char *fmt, ...)
+{
+   va_list ap;
+   va_start(ap, fmt);
+   __Logger_vprintk(log, level, fmt, ap);
+   va_end(ap);
+}
 
 /**
  * Returns a pointer to the static string representation of a log topic (or "<unknown>" for unknown/

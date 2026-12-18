@@ -6,6 +6,7 @@
 #include <components/FileEventLogger.h>
 #include <net/msghelpers/MsgHelperClose.h>
 #include <net/msghelpers/MsgHelperLocking.h>
+#include <net/msghelpers/MsgHelperStat.h>
 #include <program/Program.h>
 #include <session/EntryLock.h>
 #include <storage/MetaStore.h>
@@ -165,7 +166,20 @@ std::unique_ptr<CloseFileMsgEx::ResponseState> CloseFileMsgEx::closeFilePrimary(
    //for alternative 2: forward the operation to secondary
    //after unlinkDisposalFile on primary is complete.
    if(!isMsgHeaderFeatureFlagSet(CLOSEFILEMSG_FLAG_EARLYRESPONSE))
-      return boost::make_unique<ResponseState>(closeRes);
+   {
+      auto response = std::make_unique<ResponseState>(closeRes);
+      CacheObjectMetadata cacheMeta;
+      StatData statData;
+
+      // post-op attributes so the client doesn't refetch
+      if (isMsgHeaderCompatFeatureFlagSet(CLOSEFILEMSG_COMPAT_FLAG_POSTOPSTAT)
+            && closeRes == FhgfsOpsErr_SUCCESS && !unlinkDisposalFile
+            && MsgHelperStat::postOpStat(ctx, entryInfo, getMsgHeaderUserID(), cacheMeta,
+               statData) )
+         response->setPostOpStat(cacheMeta, statData);
+
+      return response;
+   }
 
    return {};
 }
@@ -193,7 +207,7 @@ std::unique_ptr<CloseFileMsgEx::ResponseState> CloseFileMsgEx::closeFileSecondar
 
    // the file may not be open on the secondary, in which case inode == nullptr
    if (closeRes != FhgfsOpsErr_SUCCESS)
-      return boost::make_unique<ResponseState>(closeRes);
+      return std::make_unique<ResponseState>(closeRes);
 
    // maybe assert?
    if (isMsgHeaderFeatureFlagSet(CLOSEFILEMSG_FLAG_DYNATTRIBS))
@@ -215,7 +229,7 @@ std::unique_ptr<CloseFileMsgEx::ResponseState> CloseFileMsgEx::closeFileSecondar
       MsgHelperClose::unlinkDisposableFile(getEntryInfo()->getEntryID(), getMsgHeaderUserID(),
             getEntryInfo()->getIsBuddyMirrored());
 
-   return boost::make_unique<ResponseState>(closeRes);
+   return std::make_unique<ResponseState>(closeRes);
 }
 
 /**

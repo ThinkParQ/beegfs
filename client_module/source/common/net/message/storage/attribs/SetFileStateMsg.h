@@ -12,7 +12,7 @@ static inline void SetFileStateMsg_initFromEntryInfoAndState(SetFileStateMsg* th
       const EntryInfo* entryInfo, uint8_t state);
 
 // virtual functions
-extern void SetFileStateMsg_serializePayload(NetMessage* this, SerializeCtx* ctx);
+void SetFileStateMsg_serializePayload(NetMessage* this, SerializeCtx* ctx);
 
 struct SetFileStateMsg
 {

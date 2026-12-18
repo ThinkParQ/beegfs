@@ -11,8 +11,8 @@ static inline void SimpleUInt16Msg_initFromValue(SimpleUInt16Msg* this, unsigned
    uint16_t value);
 
 // virtual functions
-extern void SimpleUInt16Msg_serializePayload(NetMessage* this, SerializeCtx* ctx);
-extern bool SimpleUInt16Msg_deserializePayload(NetMessage* this, DeserializeCtx* ctx);
+void SimpleUInt16Msg_serializePayload(NetMessage* this, SerializeCtx* ctx);
+bool SimpleUInt16Msg_deserializePayload(NetMessage* this, DeserializeCtx* ctx);
 
 // getters & setters
 static inline uint16_t SimpleUInt16Msg_getValue(SimpleUInt16Msg* this);

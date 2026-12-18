@@ -17,7 +17,7 @@
 struct StatData;
 typedef struct StatData StatData;
 
-extern bool StatData_deserialize(DeserializeCtx* ctx, StatData* outThis);
+bool StatData_deserialize(DeserializeCtx* ctx, StatData* outThis);
 
 static inline void StatData_getOsStat(StatData* this, fhgfs_stat* outOsStat);
 
@@ -56,6 +56,7 @@ void StatData_getOsStat(StatData* this, fhgfs_stat* outOsStat)
    outOsStat->ctime.tv_sec   = this->attribChangeTimeSecs;
    outOsStat->ctime.tv_nsec  = 0;
    outOsStat->metaVersion = this->metaVersion;
+   outOsStat->invalVersion = 0; // not carried in StatData, responses overwrite (FhgfsOpsRemoting.c and LookupIntentInfoOut.h)
 }
 
 #endif /* STATDATA_H_ */

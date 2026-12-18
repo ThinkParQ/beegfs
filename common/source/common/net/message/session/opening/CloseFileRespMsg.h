@@ -1,15 +1,15 @@
 #pragma once
 
-#include <common/net/message/SimpleIntMsg.h>
+#include <common/net/message/PostOpIntMsg.h>
 
-class CloseFileRespMsg : public SimpleIntMsg
+class CloseFileRespMsg : public PostOpIntMsg
 {
    public:
-      CloseFileRespMsg(int result) : SimpleIntMsg(NETMSGTYPE_CloseFileResp, result)
+      CloseFileRespMsg(int result) : PostOpIntMsg(NETMSGTYPE_CloseFileResp, result)
       {
       }
 
-      CloseFileRespMsg() : SimpleIntMsg(NETMSGTYPE_CloseFileResp)
+      CloseFileRespMsg() : PostOpIntMsg(NETMSGTYPE_CloseFileResp)
       {
       }
 };

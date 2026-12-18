@@ -30,8 +30,7 @@
 #include <database/Filter.h>
 #include <database/VectorSource.h>
 #include <toolkit/FsckDefinitions.h>
-
-#include <boost/scoped_ptr.hpp>
+#include <toolkit/scoped_ptr.h>
 
 class FsckDBDentryTable;
 class FsckDBFileInodesTable;
@@ -59,8 +58,8 @@ struct InodeAttribs
 
 struct OptionalInodeAttribs
 {
-   boost::optional<uint64_t> size;
-   boost::optional<uint64_t> nlinks;
+   std::optional<uint64_t> size;
+   std::optional<uint64_t> nlinks;
 
    void reset() {
        size.reset();
@@ -118,14 +117,14 @@ class FsckDB
       LogContext log;
       std::string databasePath;
 
-      boost::scoped_ptr<FsckDBDentryTable> dentryTable;
-      boost::scoped_ptr<FsckDBFileInodesTable> fileInodesTable;
-      boost::scoped_ptr<FsckDBDirInodesTable> dirInodesTable;
-      boost::scoped_ptr<FsckDBChunksTable> chunksTable;
-      boost::scoped_ptr<FsckDBContDirsTable> contDirsTable;
-      boost::scoped_ptr<FsckDBFsIDsTable> fsIDsTable;
-      boost::scoped_ptr<FsckDBUsedTargetIDsTable> usedTargetIDsTable;
-      boost::scoped_ptr<FsckDBModificationEventsTable> modificationEventsTable;
+      scoped_ptr<FsckDBDentryTable> dentryTable;
+      scoped_ptr<FsckDBFileInodesTable> fileInodesTable;
+      scoped_ptr<FsckDBDirInodesTable> dirInodesTable;
+      scoped_ptr<FsckDBChunksTable> chunksTable;
+      scoped_ptr<FsckDBContDirsTable> contDirsTable;
+      scoped_ptr<FsckDBFsIDsTable> fsIDsTable;
+      scoped_ptr<FsckDBUsedTargetIDsTable> usedTargetIDsTable;
+      scoped_ptr<FsckDBModificationEventsTable> modificationEventsTable;
       DiskList<FsckChunk> malformedChunks;
 
    public:

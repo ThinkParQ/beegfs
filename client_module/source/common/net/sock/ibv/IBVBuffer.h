@@ -18,7 +18,7 @@ struct IBVCommContext;
 struct IBVSocket;
 
 
-extern bool IBVBuffer_init(IBVBuffer* buffer, struct IBVCommContext* ctx, size_t bufLen,
+bool IBVBuffer_init(IBVBuffer* buffer, struct IBVCommContext* ctx, size_t bufLen,
    size_t fragmentLen, enum dma_data_direction dma_dir);
 /**
  * Prepare the instance to use its internal ib_mr. This is only needed for buffers used
@@ -26,9 +26,9 @@ extern bool IBVBuffer_init(IBVBuffer* buffer, struct IBVCommContext* ctx, size_t
  * the connection is established. Once the connection has been established,
  * the registration must be completed via a call to IBVSocket_registerMr().
  */
-extern bool IBVBuffer_initRegistration(IBVBuffer* buffer, struct IBVCommContext* ctx);
-extern void IBVBuffer_free(IBVBuffer* buffer, struct IBVCommContext* ctx);
-extern ssize_t IBVBuffer_fill(IBVBuffer* buffer, struct iov_iter* iter);
+bool IBVBuffer_initRegistration(IBVBuffer* buffer, struct IBVCommContext* ctx);
+void IBVBuffer_free(IBVBuffer* buffer, struct IBVCommContext* ctx);
+ssize_t IBVBuffer_fill(IBVBuffer* buffer, struct iov_iter* iter);
 
 
 struct IBVBuffer

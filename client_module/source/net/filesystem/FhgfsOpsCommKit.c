@@ -492,10 +492,10 @@ static void __commkit_recvheader_generic(CommKitContext* context, struct CommKit
       if(msgLength > BEEGFS_COMMKIT_MSGBUF_SIZE)
       { // message too big to be accepted
          Logger_logFormatted(context->log, Log_WARNING, context->ops->logContext,
-            "Received a message that is too large from: %s (bufLen: %u, msgLen: %zdd)",
+            "Received a message that is too large from: %s (bufLen: %u, msgLen: %zd)",
             info->socket->peername, BEEGFS_COMMKIT_MSGBUF_SIZE, msgLength);
 
-         info->state = -CommKitState_SOCKETINVALIDATE;
+         info->state = CommKitState_SOCKETINVALIDATE;
          info->nodeResult = -FhgfsOpsErr_COMMUNICATION;
          return;
       }

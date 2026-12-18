@@ -7,6 +7,7 @@
 #include <common/toolkit/MessagingTk.h>
 #include <components/FileEventLogger.h>
 #include <components/InvalWatch.h>
+#include <net/msghelpers/MsgHelperStat.h>
 #include "HardlinkMsgEx.h"
 
 std::tuple<FileIDLock, ParentNameLock, ParentNameLock, FileIDLock> HardlinkMsgEx::lock(
@@ -107,14 +108,14 @@ std::unique_ptr<MirroredMessageResponseState> HardlinkMsgEx::executeLocally(Resp
       if (toDir->getFileDentry(getToName(), newLink))
       {
          metaStore->releaseDir(toDir->getID());
-         return boost::make_unique<ResponseState>(FhgfsOpsErr_EXISTS);
+         return std::make_unique<ResponseState>(FhgfsOpsErr_EXISTS);
       }
    }
    else
    {
       LogContext(logContext).logErr(std::string("target directory for hard-link doesn't exist,"
          "dirname: " + getToDirInfo()->getFileName()));
-      return boost::make_unique<ResponseState>(FhgfsOpsErr_PATHNOTEXISTS);
+      return std::make_unique<ResponseState>(FhgfsOpsErr_PATHNOTEXISTS);
    }
 
    // Prevent hardlinks across directories with different buddy mirror configurations
@@ -124,7 +125,7 @@ std::unique_ptr<MirroredMessageResponseState> HardlinkMsgEx::executeLocally(Resp
          "buddy mirror config setting. SourceDirID: " + getFromDirInfo()->getEntryID() +
          "; TargetDirID: " + getToDirInfo()->getEntryID());
       metaStore->releaseDir(toDir->getID());
-      return boost::make_unique<ResponseState>(FhgfsOpsErr_NOTSUPP);
+      return std::make_unique<ResponseState>(FhgfsOpsErr_NOTSUPP);
    }
 
    // check whether local node/group owns source file's inode or not
@@ -243,9 +244,21 @@ std::unique_ptr<MirroredMessageResponseState> HardlinkMsgEx::executeLocally(Resp
 
       // Trigger remote cache invalidation (nlink changed)
       invalidate_target_by_entryid(getFromInfo()->getEntryID());
+      invalidate_dentry_by_parent_entryid(getToDirInfo()->getEntryID(), getToName());
    }
 
-   return boost::make_unique<ResponseState>(retVal);
+   auto response = std::make_unique<ResponseState>(retVal);
+   CacheObjectMetadata cacheMeta;
+   StatData statData;
+
+   // the target directory's post-op attributes so the client doesn't refetch it
+   if (!isSecondary && retVal == FhgfsOpsErr_SUCCESS
+         && isMsgHeaderCompatFeatureFlagSet(HARDLINKMSG_COMPAT_FLAG_POSTOPSTAT)
+         && MsgHelperStat::postOpStat(ctx, getToDirInfo(), getMsgHeaderUserID(), cacheMeta,
+            statData) )
+      response->setPostOpStat(cacheMeta, statData);
+
+   return response;
 }
 
 FhgfsOpsErr HardlinkMsgEx::incDecRemoteLinkCount(NumNodeID const& ownerNodeID, bool increment)

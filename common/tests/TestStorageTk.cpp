@@ -1,5 +1,8 @@
 #include <common/toolkit/StorageTk.h>
 
+#include <cstdlib>
+#include <fstream>
+
 #include <gtest/gtest.h>
 
 // full set of characters allowed in path components, properly escaped as by /proc/mounts
@@ -87,6 +90,142 @@ TEST(StorageTk, findMountedPrefix)
       ASSERT_TRUE(res.first);
       ASSERT_EQ(res.second, (Mount{"/dev/sda1", "/test/" FULL_SET_RAW, "ext4"}));
    }
+}
+
+
+// Returns the file's exact contents, including the trailing newline StorageTk adds on write.
+// Tests use that newline to tell whether StorageTk rewrote the file or left it alone.
+static std::string readRawFile(const std::string& dir, const std::string& filename)
+{
+   std::ifstream in(dir + "/" + filename);
+   return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+}
+
+static void writeRawFile(const std::string& dir, const std::string& filename,
+   const std::string& content)
+{
+   std::ofstream out(dir + "/" + filename, std::ios::trunc);
+   out << content;
+}
+
+// Gives each test an empty working directory to hand to StorageTk, and removes it afterwards.
+class TestStorageTkTempDir : public ::testing::Test {
+   protected:
+      std::string tmpDir;
+
+      void SetUp() override
+      {
+         tmpDir = "tmpXXXXXX";
+         tmpDir += '\0';
+         ASSERT_NE(mkdtemp(&tmpDir[0]), nullptr);
+         tmpDir.resize(tmpDir.size() - 1);
+      }
+
+      void TearDown() override
+      {
+         StorageTk::removeDirRecursive(tmpDir);
+      }
+};
+
+class TestStorageTkBeegfsUUID : public TestStorageTkTempDir {};
+
+TEST_F(TestStorageTkBeegfsUUID, readReturnsEmptyWhenFileMissing)
+{
+   ASSERT_EQ(StorageTk::readFirstValue(tmpDir, STORAGETK_BEEGFS_UUID_FILENAME), "");
+}
+
+TEST_F(TestStorageTkBeegfsUUID, readReturnsEmptyWhenFileEmpty)
+{
+   writeRawFile(tmpDir, STORAGETK_BEEGFS_UUID_FILENAME, "");
+
+   ASSERT_EQ(StorageTk::readFirstValue(tmpDir, STORAGETK_BEEGFS_UUID_FILENAME), "");
+}
+
+TEST_F(TestStorageTkBeegfsUUID, readSkipsALeadingCommentLine)
+{
+   writeRawFile(tmpDir, STORAGETK_BEEGFS_UUID_FILENAME,
+      "# written by the mgmtd\n11111111-2222-3333-4444-555555555555\n");
+
+   ASSERT_EQ(StorageTk::readFirstValue(tmpDir, STORAGETK_BEEGFS_UUID_FILENAME),
+      "11111111-2222-3333-4444-555555555555");
+}
+
+TEST_F(TestStorageTkBeegfsUUID, createThenReadRoundTripsTheValue)
+{
+   const std::string written = "11111111-2222-3333-4444-555555555555";
+
+   StorageTk::createBeegfsUUIDFile(tmpDir, written);
+   ASSERT_EQ(readRawFile(tmpDir, STORAGETK_BEEGFS_UUID_FILENAME), written + "\n");
+
+   ASSERT_EQ(StorageTk::readFirstValue(tmpDir, STORAGETK_BEEGFS_UUID_FILENAME), written);
+}
+
+// createBeegfsUUIDFile does not guard a stored UUID. The meta and storage callers read and compare
+// first, so this pins down that the never-overwrite rule is theirs to keep.
+TEST_F(TestStorageTkBeegfsUUID, createOverwritesAStoredValue)
+{
+   const std::string stored = "11111111-2222-3333-4444-555555555555";
+   const std::string other = "99999999-8888-7777-6666-555555555555";
+   writeRawFile(tmpDir, STORAGETK_BEEGFS_UUID_FILENAME, stored + "\n");
+
+   StorageTk::createBeegfsUUIDFile(tmpDir, other);
+   ASSERT_EQ(readRawFile(tmpDir, STORAGETK_BEEGFS_UUID_FILENAME), other + "\n");
+}
+
+TEST_F(TestStorageTkBeegfsUUID, createWritesOverAnEmptyFile)
+{
+   const std::string written = "11111111-2222-3333-4444-555555555555";
+   writeRawFile(tmpDir, STORAGETK_BEEGFS_UUID_FILENAME, "");
+
+   StorageTk::createBeegfsUUIDFile(tmpDir, written);
+   ASSERT_EQ(readRawFile(tmpDir, STORAGETK_BEEGFS_UUID_FILENAME), written + "\n");
+}
+
+// A failed write must throw, not report success.
+TEST_F(TestStorageTkBeegfsUUID, createThrowsWhenTheDirectoryDoesNotExist)
+{
+   const std::string missingDir = tmpDir + "/does-not-exist";
+
+   ASSERT_THROW(StorageTk::createBeegfsUUIDFile(missingDir, "11111111-2222-3333-4444-555555555555"),
+      InvalidConfigException);
+}
+
+// An empty UUID must throw, not report that a file was written.
+TEST_F(TestStorageTkBeegfsUUID, createRejectsAnEmptyUUID)
+{
+   ASSERT_THROW(StorageTk::createBeegfsUUIDFile(tmpDir, ""), InvalidConfigException);
+   ASSERT_FALSE(StorageTk::pathExists(tmpDir + "/" + STORAGETK_BEEGFS_UUID_FILENAME));
+}
+
+// Only the first value counts. A second line must not change what the node believes its UUID is.
+TEST_F(TestStorageTkBeegfsUUID, readUsesTheFirstValueOfAMultiLineFile)
+{
+   writeRawFile(tmpDir, STORAGETK_BEEGFS_UUID_FILENAME,
+      "11111111-2222-3333-4444-555555555555\n99999999-8888-7777-6666-555555555555\n");
+
+   ASSERT_EQ(StorageTk::readFirstValue(tmpDir, STORAGETK_BEEGFS_UUID_FILENAME),
+      "11111111-2222-3333-4444-555555555555");
+}
+
+class TestStorageTkRegToken : public TestStorageTkTempDir {};
+
+// A registered node must keep sending the token it already stored, never a fresh one.
+TEST_F(TestStorageTkRegToken, readOrCreateKeepsAStoredToken)
+{
+   writeRawFile(tmpDir, STORAGETK_REG_TOKEN_FILENAME, "0-6A884448-1\n");
+
+   ASSERT_EQ(StorageTk::readOrCreateRegistrationToken(tmpDir, NumNodeID(1)), "0-6A884448-1");
+   ASSERT_EQ(StorageTk::readFirstValue(tmpDir, STORAGETK_REG_TOKEN_FILENAME), "0-6A884448-1");
+}
+
+// A new token is stored, and later reads return the same token.
+TEST_F(TestStorageTkRegToken, readOrCreateStoresAReadableToken)
+{
+   const std::string created = StorageTk::readOrCreateRegistrationToken(tmpDir, NumNodeID(1));
+
+   ASSERT_FALSE(created.empty());
+   ASSERT_EQ(StorageTk::readFirstValue(tmpDir, STORAGETK_REG_TOKEN_FILENAME), created);
+   ASSERT_EQ(StorageTk::readOrCreateRegistrationToken(tmpDir, NumNodeID(1)), created);
 }
 
 static bool isValidOrigParent(const std::string& origParentID)

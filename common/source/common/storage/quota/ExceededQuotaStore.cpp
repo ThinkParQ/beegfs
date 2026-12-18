@@ -1,7 +1,7 @@
 #include "ExceededQuotaStore.h"
 
 
-#include <common/threading/SafeRWLock.h>
+#include <common/threading/RWLockGuard.h>
 
 
 /**
@@ -15,7 +15,7 @@
 void ExceededQuotaStore::updateExceededQuota(UIntList* newIDList, QuotaDataType idType,
    QuotaLimitType exType)
 {
-   SafeRWLock lock(&this->rwLockExceededLists, SafeRWLock_WRITE);             //W R I T E L O C K
+   RWLockGuard lock(this->rwLockExceededLists, SafeRWLock_WRITE);             //W R I T E L O C K
 
    if(idType == QuotaDataType_USER)
    {
@@ -41,8 +41,6 @@ void ExceededQuotaStore::updateExceededQuota(UIntList* newIDList, QuotaDataType 
                   this->exceededGroupQuotaInode->size();
 
    this->exceededCounter.set(sum);
-
-   lock.unlock();                                                             //U N L O C K
 }
 
 /**
@@ -57,7 +55,7 @@ QuotaExceededErrorType ExceededQuotaStore::isQuotaExceeded(unsigned uid, unsigne
 {
    QuotaExceededErrorType retVal = QuotaExceededErrorType_NOT_EXCEEDED;
 
-   SafeRWLock lock(&this->rwLockExceededLists, SafeRWLock_READ);                 // R E A D L O C K
+   RWLockGuard lock(this->rwLockExceededLists, SafeRWLock_READ);                 // R E A D L O C K
 
    if(this->isQuotaExceededUnlocked(uid, this->exceededUserQuotaSize) )
       retVal = QuotaExceededErrorType_USER_SIZE_EXCEEDED;
@@ -70,8 +68,6 @@ QuotaExceededErrorType ExceededQuotaStore::isQuotaExceeded(unsigned uid, unsigne
    else
    if(this->isQuotaExceededUnlocked(gid, this->exceededGroupQuotaInode) )
       retVal = QuotaExceededErrorType_GROUP_INODE_EXCEEDED;
-
-   lock.unlock();                                                                // U N L O C K
 
    return retVal;
 }
@@ -90,7 +86,7 @@ QuotaExceededErrorType ExceededQuotaStore::isQuotaExceeded(unsigned uid, unsigne
 {
    QuotaExceededErrorType retVal = QuotaExceededErrorType_NOT_EXCEEDED;
 
-   SafeRWLock lock(&this->rwLockExceededLists, SafeRWLock_READ);                 // R E A D L O C K
+   RWLockGuard lock(this->rwLockExceededLists, SafeRWLock_READ);                 // R E A D L O C K
 
    if(exType == QuotaLimitType_SIZE)
    {
@@ -110,8 +106,6 @@ QuotaExceededErrorType ExceededQuotaStore::isQuotaExceeded(unsigned uid, unsigne
          retVal = QuotaExceededErrorType_GROUP_INODE_EXCEEDED;
    }
 
-   lock.unlock();                                                                // U N L O C K
-
    return retVal;
 }
 
@@ -125,7 +119,7 @@ QuotaExceededErrorType ExceededQuotaStore::isQuotaExceeded(unsigned uid, unsigne
 void ExceededQuotaStore::getExceededQuota(UIntList* outIDList, QuotaDataType idType,
    QuotaLimitType exType) const
 {
-   SafeRWLock lock(&this->rwLockExceededLists, SafeRWLock_READ);         // R E A D L O C K
+   RWLockGuard lock(this->rwLockExceededLists, SafeRWLock_READ);         // R E A D L O C K
 
    if(idType == QuotaDataType_USER)
    {
@@ -145,7 +139,6 @@ void ExceededQuotaStore::getExceededQuota(UIntList* outIDList, QuotaDataType idT
          this->getExceededQuotaUnlocked(outIDList, this->exceededGroupQuotaInode);
    }
 
-   lock.unlock();                                                                // U N L O C K
 }
 
 /**

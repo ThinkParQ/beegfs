@@ -66,6 +66,8 @@ void NodeConnPool_init(NodeConnPool* this, NodeConnPool_InitParams const *params
    this->rdmaNicCount = -1;
    this->logConnErrors = true;
    this->enableTCPFallback = Config_getConnTCPFallbackEnabled(cfg);
+   this->serverSupportsInvalV2 = false;
+   this->invalNegotiationLogged = false;
 }
 
 static bool NodeConnPool_loadRdmaNicStatsList(NodeConnPool* this)
@@ -308,8 +310,14 @@ static FhgfsOpsErr __NodeConnPool_sendHandshakeMsg(NodeConnPool* this, Socket* s
    Logger_logFormatted(log, Log_DEBUG, logContext, "Sending Handshake message...");
 
    // prepare and make request
-   localNodeNumID = Node_getNumID(App_getLocalNode(this->app) );
+   localNodeNumID = Node_getNumID(App_getLocalNode(this->app));
+   if (! localNodeNumID.value)
+   {
+      Logger_logFormatted(log, Log_ERR, logContext, "(BUG) Can't send handshake message: localNodeNumID not set");
+      return FhgfsOpsErr_INTERNAL;
+   }
    HandshakeMsg_initFromClientID(&msg, localNodeNumID);
+   NetMessage_addMsgHeaderCompatFeatureFlag(&msg.netMessage, HANDSHAKEMSG_COMPATFLAG_CLIENT_SUPPORTS_INVAL_V2);
    RequestResponseArgs_prepare(&rrArgs, node, (NetMessage*)&msg, NETMSGTYPE_HandshakeResp);
 
    // Bound the handshake recv to ~3s to stop client hang
@@ -328,6 +336,12 @@ static FhgfsOpsErr __NodeConnPool_sendHandshakeMsg(NodeConnPool* this, Socket* s
    {
       HandshakeRespMsg* respMsg = (HandshakeRespMsg*)rrArgs.outRespMsg;
       requestRes = (FhgfsOpsErr)HandshakeRespMsg_getResult(respMsg);
+      if (requestRes == FhgfsOpsErr_SUCCESS &&
+          NetMessage_isMsgHeaderCompatFeatureFlagSet(&respMsg->netMessage,
+             HANDSHAKERESPMSG_COMPATFLAG_SERVER_SUPPORTS_INVAL_V2))
+      {
+         WRITE_ONCE(this->serverSupportsInvalV2, true);
+      }
    }
 
    // cleanup
@@ -688,6 +702,28 @@ Socket* NodeConnPool_acquireStreamSocketEx(NodeConnPool* this, bool allowWaiting
       if (handshakeRes == FhgfsOpsErr_SUCCESS)
       {
          ok = true;
+         // Meta accepted the handshake but did not advertise v2. Trip the
+         // mount-global fallback sticky-off —  this should only happen if 8.4 with 8.5+ get mixed.
+         if (!READ_ONCE(this->serverSupportsInvalV2))
+         {
+            App_setInvalWatchFallback(this->app);
+            if (this->app->invalReader)
+               InvalReader_terminate(this->app->invalReader);
+         }
+         if (!this->invalNegotiationLogged)
+         {
+            NumNodeID nodeID = Node_getNumID(this->parentNode);
+            if (READ_ONCE(this->serverSupportsInvalV2))
+               Logger_logFormatted(log, Log_NOTICE, logContext,
+                     "meta %u: cache invalidation v2 negotiated",
+                     nodeID.value);
+            else
+               Logger_logFormatted(log, Log_NOTICE, logContext,
+                     "meta %u: does not advertise cache invalidation v2 — "
+                     "mount falls back to time-based caching",
+                     nodeID.value);
+            this->invalNegotiationLogged = true;
+         }
       }
       else if (handshakeRes == FhgfsOpsErr_NOTSUPP)
       {
@@ -697,19 +733,27 @@ Socket* NodeConnPool_acquireStreamSocketEx(NodeConnPool* this, bool allowWaiting
          // this error code specifically indicates that caching is disabled in
          // meta. This means InvalWatch will fail to create caching sessions
          // anyway. We are safe to continue with the non-handshaked socket.
+         App_setInvalWatchFallback(this->app);
+         if (this->app->invalReader)
+            InvalReader_terminate(this->app->invalReader);
+         if (!this->invalNegotiationLogged)
+         {
+            NumNodeID nodeID = Node_getNumID(this->parentNode);
+            Logger_logFormatted(log, Log_NOTICE, logContext,
+                  "meta %u: caching disabled server-side — "
+                  "mount falls back to time-based caching",
+                  nodeID.value);
+            this->invalNegotiationLogged = true;
+         }
          ok = true;
       }
       else if (handshakeRes == FhgfsOpsErr_COMMUNICATION)
       {
-         // this can mean one of two things, we don't know which:
-         //  1. transient network error, couldn't reach meta.
-         //  2. meta doesn't know the RPC (meaning caching isn't available).
-         //
-         // Unfortunately metas do not send a proper "unknown RPC" error
-         // code in case of 2. So we can't tell the difference between 1 and 2.
-         // Because of that, there is a documented requirement for
-         // sysRemoteInvalEnabled = true that all metas must be upgraded. We
-         // will continue assuming case 1.
+         // Ambiguous: transient network error, or an old meta that doesn't
+         // know the handshake RPC. We can't distinguish, so we don't trip
+         // the fallback gate here — retries will settle the transient case,
+         // and a persistently-unreachable meta would block the mount for
+         // other reasons anyway.
          Logger_logFormatted(log, Log_WARNING, logContext,
                "Handshake error code: %s. This can happen in case of network"
                " problems or if meta is too old.",

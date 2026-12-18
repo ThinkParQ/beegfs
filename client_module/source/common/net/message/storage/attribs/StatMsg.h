@@ -16,8 +16,8 @@ static inline void StatMsg_initFromEntryInfo(StatMsg* this, const EntryInfo* ent
 static inline void StatMsg_addParentInfoRequest(StatMsg* this);
 
 // virtual functions
-extern void StatMsg_serializePayload(NetMessage* this, SerializeCtx* ctx);
-extern unsigned StatMsg_getSupportedHeaderFeatureFlagsMask(NetMessage* this);
+void StatMsg_serializePayload(NetMessage* this, SerializeCtx* ctx);
+unsigned StatMsg_getSupportedHeaderFeatureFlagsMask(NetMessage* this);
 
 
 struct StatMsg

@@ -5,6 +5,8 @@
 #include <session/SessionLocalFile.h>
 #include <common/storage/StorageErrors.h>
 
+#include <sys/uio.h>
+
 
 #define WRITEMSG_MIRROR_RETRIES_NUM    1
 
@@ -57,20 +59,24 @@ class WriteLocalFileMsgExBase : public Msg
    private:
       std::pair<bool, int64_t> write(NetMessage::ResponseContext& ctx);
 
-      ssize_t doWrite(int fd, char* buf, size_t count, off_t offset, int& outErrno);
-
       FhgfsOpsErr openFile(const StorageTarget& target, SessionLocalFile* sessionLocalFile);
 
       FhgfsOpsErr prepareMirroring(char* buf, size_t bufLen,
          SessionLocalFile* sessionLocalFile, StorageTarget& target);
       FhgfsOpsErr sendToMirror(const char* buf, size_t bufLen, int64_t offset, int64_t toBeMirrored,
          SessionLocalFile* sessionLocalFile);
+      FhgfsOpsErr sendToMirrorv(const struct iovec* iov, int iovcnt,
+         int64_t offset, int64_t toBeMirrored, SessionLocalFile* sessionLocalFile);
       FhgfsOpsErr finishMirroring(SessionLocalFile* sessionLocalFile, StorageTarget& target);
 
       bool doSessionCheck();
 
       int64_t incrementalRecvAndWriteStateful(NetMessage::ResponseContext& ctx,
-         SessionLocalFile* sessionLocalFile);
+         SessionLocalFile* sessionLocalFile, const size_t logicalBlockSize,
+         bool willUseDirect, bool chunkLockedByCaller);
+
+      bool canRecvBorrow(NetMessage::ResponseContext& ctx, bool willUseDirect,
+         size_t logicalBlockSize) const;
 
       void incrementalRecvPadding(NetMessage::ResponseContext& ctx, int64_t padLen,
          SessionLocalFile* sessionLocalFile);
@@ -93,6 +99,12 @@ class WriteLocalFileMsgExBase : public Msg
       inline ssize_t writeStateRecvData(NetMessage::ResponseContext& ctx, WriteState& ws)
       {
          return static_cast<Msg&>(*this).writeStateRecvData(ctx, ws);
+      }
+
+      inline ssize_t writeStateRecvDataShifted(NetMessage::ResponseContext& ctx,
+         WriteState& ws, size_t bufOffset)
+      {
+         return static_cast<Msg&>(*this).writeStateRecvDataShifted(ctx, ws, bufOffset);
       }
 
       inline size_t writeStateNext(WriteState& ws, ssize_t writeRes)
@@ -168,6 +180,11 @@ class WriteLocalFileMsgExBase : public Msg
 class WriteLocalFileMsgSender : public WriteLocalFileMsg
 {
    public:
+      /* This protocol streams the data over the socket, so the receive buffers hold it and can be
+         written from directly. The RDMA protocol does not: there the server pulls into its own
+         buffer, so there is nothing to borrow. */
+      static const bool useRecvBorrow = true;
+
       struct WriteState : public WriteStateBase
       {
          WriteState(const char* logContext, ssize_t exactStaticRecvSize,
@@ -199,6 +216,23 @@ class WriteLocalFileMsgSender : public WriteLocalFileMsg
          int connMsgMediumTimeout = app->getCommonConfig()->getConnMsgMediumTimeout();
          ws.recvLength = BEEGFS_MIN(ws.exactStaticRecvSize, ws.toBeReceived);
          return ctx.getSocket()->recvExactT(ctx.getBuffer(), ws.recvLength, 0, connMsgMediumTimeout);
+      }
+
+      inline ssize_t writeStateRecvDataShifted(ResponseContext& ctx, WriteState& ws,
+         size_t bufOffset)
+      {
+         // bufOffset must leave room in the worker buffer. Checked at runtime 
+         // to guard the (ctx.getBufferLength() - bufOffset)
+         // subtraction against size_t underflow in release builds.
+         if (unlikely(bufOffset >= ctx.getBufferLength()))
+            return -1;
+
+         AbstractApp* app = PThread::getCurrentThreadApp();
+         int connMsgMediumTimeout = app->getCommonConfig()->getConnMsgMediumTimeout();
+         const ssize_t cap = static_cast<ssize_t>(ctx.getBufferLength() - bufOffset);
+         ws.recvLength = BEEGFS_MIN(BEEGFS_MIN(ws.exactStaticRecvSize, ws.toBeReceived), cap);
+         return ctx.getSocket()->recvExactT(ctx.getBuffer() + bufOffset, ws.recvLength, 0,
+            connMsgMediumTimeout);
       }
 
       inline size_t writeStateNext(WriteState& ws, ssize_t writeRes)

@@ -3,6 +3,7 @@
 #include <common/net/message/storage/moving/MovingFileInsertRespMsg.h>
 #include <common/storage/striping/Raid0Pattern.h>
 #include <common/toolkit/MessagingTk.h>
+#include <components/InvalWatch.h>
 #include <net/msghelpers/MsgHelperUnlink.h>
 #include <net/msghelpers/MsgHelperXAttr.h>
 
@@ -111,7 +112,7 @@ std::unique_ptr<MirroredMessageResponseState> MovingFileInsertMsgEx::executeLoca
    DirInode* toDir = metaStore->referenceDir(toDirInfo->getEntryID(),
          toDirInfo->getIsBuddyMirrored(), true);
    if (!toDir)
-      return boost::make_unique<MovingFileInsertResponseState>(FhgfsOpsErr_PATHNOTEXISTS);
+      return std::make_unique<MovingFileInsertResponseState>(FhgfsOpsErr_PATHNOTEXISTS);
 
    FhgfsOpsErr moveRes = metaStore->moveRemoteFileInsert(
       fromFileInfo, *toDir, newName, getSerialBuf(), getSerialBufLen(), &unlinkInode,
@@ -119,7 +120,7 @@ std::unique_ptr<MirroredMessageResponseState> MovingFileInsertMsgEx::executeLoca
    if (moveRes != FhgfsOpsErr_SUCCESS)
    {
       metaStore->releaseDir(toDir->getID());
-      return boost::make_unique<MovingFileInsertResponseState>(moveRes);
+      return std::make_unique<MovingFileInsertResponseState>(moveRes);
    }
 
    std::string xattrName;
@@ -176,7 +177,13 @@ std::unique_ptr<MirroredMessageResponseState> MovingFileInsertMsgEx::executeLoca
 
    metaStore->releaseDir(toDir->getID());
 
-   return boost::make_unique<MovingFileInsertResponseState>(FhgfsOpsErr_SUCCESS, inodeBufLen,
+   /* cross-meta rename fanout. Rename's source-meta emit for
+    * (toDir, newName) reaches no local watchers when toDir is on a different
+    * meta; the destination-meta insert emits here. Primary only. */
+   if (!isSecondary)
+      invalidate_dentry_by_parent_entryid(toDirInfo->getEntryID(), newName);
+
+   return std::make_unique<MovingFileInsertResponseState>(FhgfsOpsErr_SUCCESS, inodeBufLen,
       std::move(inodeBuf), overWrittenEntryInfo);
 
 xattr_error:
@@ -184,7 +191,7 @@ xattr_error:
    MsgHelperUnlink::unlinkMetaFile(*toDir, newName, NULL, outNumHardlinks);
    metaStore->releaseDir(toDir->getID());
 
-   return boost::make_unique<MovingFileInsertResponseState>(retVal);
+   return std::make_unique<MovingFileInsertResponseState>(retVal);
 }
 
 void MovingFileInsertMsgEx::forwardToSecondary(ResponseContext& ctx)

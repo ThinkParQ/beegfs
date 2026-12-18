@@ -31,8 +31,6 @@
 #define STORAGETK_FREESPACE_FILENAME         "free_space.override"
 #define STORAGETK_FREEINODES_FILENAME        "free_inodes.override"
 
-const char* STORAGETK_REG_TOKEN_FILENAME = "registrationToken";
-
 #ifndef BTRFS_SUPER_MAGIC
 #define BTRFS_SUPER_MAGIC 0x9123683E /* <linux/magic.h>, which isn't available on older distros */
 #endif
@@ -608,19 +606,31 @@ void StorageTk::deprecateNodeStringIDFiles(const std::string pathStr) {
    deprecate(basePath / STORAGETK_ORIGINALNODEID_FILENAME);
 }
 
-std::string StorageTk::readOrCreateRegistrationToken(const std::string pathStr, const NumNodeID localNodeID) {
-   // check if file exists already and read it, otherwise create it
+/**
+ * Reads the first value out of a file in dirPathStr that is meant to hold a single line.
+ *
+ * @return the first value, or an empty string when the file is absent or holds no value
+ */
+std::string StorageTk::readFirstValue(const std::string dirPathStr, const std::string filename)
+{
+   const Path filePath = Path(dirPathStr) / filename;
+   StringList values;
 
-   Path p = Path(pathStr) / STORAGETK_REG_TOKEN_FILENAME;
-   StringList idList; // actually, the file would contain only a single line
+   if(StorageTk::pathExists(filePath.str()))
+      CommonConfig::loadStringListFile(filePath.str().c_str(), values);
 
-   if(StorageTk::pathExists(p.str()))
-      CommonConfig::loadStringListFile(p.str().c_str(), idList);
+   if(values.empty())
+      return "";
 
-   if(!idList.empty()) {
-      return *idList.begin();
-   }
+   return values.front();
+}
 
+std::string StorageTk::readOrCreateRegistrationToken(const std::string dirPathStr, const NumNodeID localNodeID) {
+   std::string storedToken = StorageTk::readFirstValue(dirPathStr, STORAGETK_REG_TOKEN_FILENAME);
+   if(!storedToken.empty())
+      return storedToken;
+
+   Path p = Path(dirPathStr) / STORAGETK_REG_TOKEN_FILENAME;
    auto newID = StorageTk::generateFileID(localNodeID);
 
    const auto writeRes = TempFileTk::storeTmpAndMove(p.str(), newID + "\n");
@@ -658,6 +668,24 @@ void StorageTk::readTargetIDFile(const std::string pathStr, std::string* outTarg
 
 
    *outTargetID = oldTargetID;
+}
+
+/**
+ * Overwrites a stored UUID without checking it. Callers read the stored UUID first and call this
+ * only when none is stored.
+ *
+ * @throw InvalidConfigException if beegfsUUID is empty, or if the UUID cannot be written
+ */
+void StorageTk::createBeegfsUUIDFile(const std::string dirPathStr, const std::string& beegfsUUID)
+{
+   if(beegfsUUID.empty())
+      throw InvalidConfigException("Refusing to store an empty BeeGFS UUID in " + dirPathStr);
+
+   const Path beegfsUUIDPath = Path(dirPathStr) / STORAGETK_BEEGFS_UUID_FILENAME;
+
+   if(TempFileTk::storeTmpAndMove(beegfsUUIDPath.str(), beegfsUUID + "\n") != FhgfsOpsErr_SUCCESS)
+      throw InvalidConfigException(
+         "Unable to create file for BeeGFS UUID " + beegfsUUIDPath.str());
 }
 
 /**
@@ -1002,7 +1030,7 @@ std::pair<FhgfsOpsErr, std::vector<char>> StorageTk::readFile(const std::string&
       return { FhgfsOpsErrTk::fromSysErr(errno), {} };
 
    std::vector<char> buf(size);
-   auto readRes = ::read(fd.get(), &buf[0], size);
+   auto readRes = ::read(fd.get(), buf.data(), size);
 
    if (readRes == -1)
       return { FhgfsOpsErrTk::fromSysErr(errno), {} };

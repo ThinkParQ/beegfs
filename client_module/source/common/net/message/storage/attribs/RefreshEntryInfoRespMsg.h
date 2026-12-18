@@ -1,31 +1,25 @@
 #ifndef REFRESHENTRYINFORESPMSG_H_
 #define REFRESHENTRYINFORESPMSG_H_
 
-#include <common/net/message/SimpleIntMsg.h>
+#include <common/net/message/NetMessage.h>
+#include <common/storage/CacheId.h>
 
+// Compat feature flag mirror of meta-side RefreshEntryInfoRespMsg.h.
+#define REFRESHENTRYINFORESPMSG_COMPATFLAG_HAS_CACHEID   0x01
 
-struct RefreshEntryInfoRespMsg;
 typedef struct RefreshEntryInfoRespMsg RefreshEntryInfoRespMsg;
-
-static inline void RefreshEntryInfoRespMsg_init(RefreshEntryInfoRespMsg* this);
-
-// getters & setters
-static inline int RefreshEntryInfoRespMsg_getResult(RefreshEntryInfoRespMsg* this);
-
 struct RefreshEntryInfoRespMsg
 {
-   SimpleIntMsg simpleIntMsg;
+   NetMessage netMessage;
+   int32_t result;
+   CacheId cacheId;
 };
 
+void RefreshEntryInfoRespMsg_init(RefreshEntryInfoRespMsg* this);
 
-void RefreshEntryInfoRespMsg_init(RefreshEntryInfoRespMsg* this)
+static inline int RefreshEntryInfoRespMsg_getResult(RefreshEntryInfoRespMsg* this)
 {
-   SimpleIntMsg_init( (SimpleIntMsg*)this, NETMSGTYPE_RefreshEntryInfoResp);
-}
-
-int RefreshEntryInfoRespMsg_getResult(RefreshEntryInfoRespMsg* this)
-{
-   return SimpleIntMsg_getValue( (SimpleIntMsg*)this);
+   return this->result;
 }
 
 #endif /*REFRESHENTRYINFORESPMSG_H_*/

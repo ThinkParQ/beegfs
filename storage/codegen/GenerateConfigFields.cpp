@@ -22,6 +22,8 @@ int main()
    gen.field("tuneFileReadAheadSize",         "0", CFGTYPE_INT64, CFGFLAG_HUMAN_READABLE_SIZE);
    gen.field("tuneFileWriteSize",             "128k", CFGTYPE_INT64, CFGFLAG_HUMAN_READABLE_SIZE);
    gen.field("tuneFileWriteSyncSize",         "0", CFGTYPE_INT64, CFGFLAG_HUMAN_READABLE_SIZE);
+   gen.field("tuneForceWriteDirect",          "auto", CFGTYPE_STRING);
+   gen.field("tuneWriteDirectMinSize",        "128k", CFGTYPE_INT64, CFGFLAG_HUMAN_READABLE_SIZE);
    gen.field("tuneUsePerUserMsgQueues",       "false", CFGTYPE_BOOL);
    gen.field("tuneDirCacheLimit",             "1024", CFGTYPE_UINT);
    gen.field("tuneEarlyStat",                 "false", CFGTYPE_BOOL);
@@ -38,10 +40,10 @@ int main()
    gen.field("pidFile",                  "", CFGTYPE_STRING);
    gen.field("tuneResyncQueueLimit", "250000", CFGTYPE_UINT);
 
-   const char *dirpath = "../generated";  // relative to build directory
    const char *classname = "StorageConfigFields";
 
-   generate_config_sources(&gen, dirpath, classname);
+   // The macros are defined by the CMake function add_config_generator
+   generate_config_sources(&gen, OUTPUT_HEADER_FILE, OUTPUT_DEF_FILE, classname);
 
    return 0;
 }

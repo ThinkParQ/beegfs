@@ -12,7 +12,7 @@ static inline void RefreshEntryInfoMsg_init(RefreshEntryInfoMsg* this);
 static inline void RefreshEntryInfoMsg_initFromEntryInfo(RefreshEntryInfoMsg* this, const EntryInfo* entryInfo);
 
 // virtual functions
-extern void RefreshEntryInfoMsg_serializePayload(NetMessage* this, SerializeCtx* ctx);
+void RefreshEntryInfoMsg_serializePayload(NetMessage* this, SerializeCtx* ctx);
 
 
 struct RefreshEntryInfoMsg

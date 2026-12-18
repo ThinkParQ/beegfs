@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <common/app/log/LogContext.h>
 #include <common/components/worker/queue/UserWorkContainer.h>
 #include <common/components/worker/DummyWork.h>
@@ -24,9 +25,7 @@
 #include <csignal>
 #include <syslog.h>
 #include <sys/resource.h>
-#include <dlfcn.h>
 #include <blkid/blkid.h>
-#include <uuid/uuid.h>
 #include <fstream>
 #include <sstream>
 
@@ -37,8 +36,6 @@
 #define APP_SYSLOG_IDENTIFIER    "beegfs-storage"
 
 #define APP_STORAGE_UMASK (0) // allow any creat() / mkdir() mode without masking anything
-
-#define APP_LIB_ZFS_NAME "libzfs.so"
 
 App::App(int argc, char** argv)
 {
@@ -80,8 +77,6 @@ App::App(int argc, char** argv)
    this->buddyResyncer = NULL;
    this->chunkLockStore = NULL;
 
-   this->dlOpenHandleLibZfs = NULL;
-   this->libZfsErrorReported = false;
    this->chunkBalancerJob = NULL;
 }
 
@@ -235,18 +230,15 @@ void App::runNormal()
       return;
    }
 
-   // retrieve localNodeNumID from management node (if we don't have it yet)
-
-   if(!localNodeNumID)
-   { // no local num ID yet => try to retrieve one from mgmt
-      bool preregisterNodeRes = preregisterNode(localNodeNumID);
-      if(!preregisterNodeRes)
-         throw InvalidConfigException("Node pre-registration at management node canceled");
-   }
+   bool preregisterNodeRes = preregisterNode(localNodeNumID);
+   if(!preregisterNodeRes)
+      throw InvalidConfigException("Node pre-registration at management node failed");
 
    if(!localNodeNumID) // just a sanity check that should never fail
       throw InvalidConfigException("Failed to retrieve numeric local node ID from mgmtd");
 
+   // a mismatch aborts start before this node registers its targets
+   checkAndStoreBeegfsUUID();
 
    auto preregisterTargetsRes = preregisterTargets(localNodeNumID);
    if(!preregisterTargetsRes)
@@ -337,7 +329,7 @@ void App::initDataObjects()
    this->storageNodes->attachTargetMapper(targetMapper);
 
    this->mirrorBuddyGroupMapper = new MirrorBuddyGroupMapper(targetMapper);
-   this->storagePoolStore = boost::make_unique<StoragePoolStore>(mirrorBuddyGroupMapper,
+   this->storagePoolStore = std::make_unique<StoragePoolStore>(mirrorBuddyGroupMapper,
                                                                  targetMapper);
    this->targetStateStore = new TargetStateStore(NODETYPE_Storage);
    this->targetMapper->attachStateStore(targetStateStore);
@@ -462,6 +454,30 @@ void App::initLocalNodeNumIDFile(NumNodeID localNodeNumID)
 {
    for (const auto& path : cfg->getStorageDirectories())
       StorageTk::createNumIDFile(path.str(), STORAGETK_NODENUMID_FILENAME, localNodeNumID.val());
+}
+
+/**
+ * Stores the mgmtd's BeeGFS UUID in each storage target directory, or throws on a mismatch.
+ */
+void App::checkAndStoreBeegfsUUID()
+{
+   if(beegfsUUID.empty())
+      throw InvalidConfigException("The management node did not return a BeeGFS UUID.");
+
+   for (const auto& path : cfg->getStorageDirectories())
+   {
+      const std::string storedBeegfsUUID =
+         StorageTk::readFirstValue(path.str(), STORAGETK_BEEGFS_UUID_FILENAME);
+
+      if(!storedBeegfsUUID.empty() && storedBeegfsUUID != beegfsUUID)
+         throw InvalidConfigException("The storage target directory " + path.str() +
+            " holds the BeeGFS UUID " + storedBeegfsUUID + ", but the management node uses " +
+            beegfsUUID + ". The directory may belong to another BeeGFS instance, or this node may "
+            "use the wrong management node.");
+
+      if(storedBeegfsUUID.empty())
+         StorageTk::createBeegfsUUIDFile(path.str(), beegfsUUID);
+   }
 }
 
 /**
@@ -717,8 +733,6 @@ void App::joinComponents()
    // (the StorageBenchOperator is not a normal component, so it gets special treatment here)
    if(storageBenchOperator)
       storageBenchOperator->waitForShutdownBenchmark();
-
-   closeLibZfs();
 }
 
 void App::streamListenersInit()
@@ -1020,12 +1034,13 @@ bool App::waitForMgmtNode()
 }
 
 /**
- * Pre-register node to get a numeric ID from mgmt.
- * This will only do something if we don't have localNodeNumID yet.
- *
- * @return true if pre-registration successful and localNodeNumID set.
+ * Registers this node with mgmtd to get its NumNodeID and the BeeGFS UUID.
+ * Retries until the mgmtd answers or the node is told to stop.
+ * @return true if the mgmtd accepted the registration. localNodeNumID then holds the ID from the
+ *    mgmtd, and beegfsUUID holds the UUID it sent. On false, a new node still has ID 0, and a
+ *    registered node keeps its original ID.
  */
-bool App::preregisterNode(NumNodeID& outLocalNodeNumID)
+bool App::preregisterNode(NumNodeID& localNodeNumID)
 {
    const char* logContext = "Preregister node";
 
@@ -1043,7 +1058,7 @@ bool App::preregisterNode(NumNodeID& outLocalNodeNumID)
    // In BeeGFS 8 string IDs were replaced with aliases. The mgmtd now ignores the alias provided in
    // the RegisterNodeMsg for meta nodes so just it can just be set to an empty string. It will be
    // set later on for the local node as part of registerAndDownloadMgmtInfo().
-   RegisterNodeMsg msg("", outLocalNodeNumID, NODETYPE_Storage, &nicList,
+   RegisterNodeMsg msg("", localNodeNumID, NODETYPE_Storage, &nicList,
       cfg->getConnStoragePort(), cfg->getConnStoragePort() );
    auto uuid = UUID::getMachineUUID();
    if (uuid.empty()) {
@@ -1061,7 +1076,9 @@ bool App::preregisterNode(NumNodeID& outLocalNodeNumID)
    /* note: we usually expect not to loop here, because we already waited for mgmtd in
       waitForMgmtNode(), so mgmt should respond immediately. */
 
-   while(!outLocalNodeNumID && !getSelfTerminate() )
+   std::unique_ptr<NetMessage> respMsg;
+
+   while(!getSelfTerminate())
    {
       if(lastRetryTime.elapsedMS() < nextRetryDelayMS)
       { // wait some time between retries
@@ -1070,26 +1087,9 @@ bool App::preregisterNode(NumNodeID& outLocalNodeNumID)
             break;
       }
 
-      const auto respMsg = MessagingTk::requestResponse(*mgmtNode, msg,
-            NETMSGTYPE_RegisterNodeResp);
-
-      if (respMsg)
-      { // communication successful
-         RegisterNodeRespMsg* respMsgCast = (RegisterNodeRespMsg*)respMsg.get();
-
-         outLocalNodeNumID = respMsgCast->getNodeNumID();
-
-         if(!outLocalNodeNumID)
-         { // mgmt rejected our registration
-            LogContext(logContext).logErr(
-               "ID reservation request was rejected by this management node: " +
-               mgmtNode->getTypedNodeID() );
-         }
-         else
-            LogContext(logContext).log(Log_WARNING, "Node ID reservation successful.");
-
+      respMsg = MessagingTk::requestResponse(*mgmtNode, msg, NETMSGTYPE_RegisterNodeResp);
+      if(respMsg)
          break;
-      }
 
       // comm failed => log status message
 
@@ -1106,8 +1106,28 @@ bool App::preregisterNode(NumNodeID& outLocalNodeNumID)
       nextRetryDelayMS = NodesTk::getRetryDelayMS(startTime.elapsedMS() );
    }
 
-   return bool(outLocalNodeNumID);
+   if(!respMsg)
+      return false; // canceled
+
+   RegisterNodeRespMsg* respMsgCast = (RegisterNodeRespMsg*)respMsg.get();
+
+   // Check the answer before writing it. A rejection carries ID 0, which would overwrite the valid
+   // ID of a registered node.
+   if(!respMsgCast->getNodeNumID())
+   { // mgmt rejected our registration
+      LogContext(logContext).logErr(
+         "ID reservation request was rejected by this management node: " +
+         mgmtNode->getTypedNodeID());
+      return false;
+   }
+
+   localNodeNumID = respMsgCast->getNodeNumID();
+   beegfsUUID = respMsgCast->getFsUUID();
+   LogContext(logContext).log(Log_WARNING, "Node ID reservation successful.");
+
+   return true;
 }
+
 
 /**
  * Pre-register all currently unmapped targets to get a numeric ID from mgmt.
@@ -1115,14 +1135,14 @@ bool App::preregisterNode(NumNodeID& outLocalNodeNumID)
  * @return true if pre-registration successful
  * @throw InvalidConfigException on target access error
  */
-boost::optional<std::map<uint16_t, std::unique_ptr<StorageTarget>>> App::preregisterTargets(
+std::optional<std::map<uint16_t, std::unique_ptr<StorageTarget>>> App::preregisterTargets(
       const NumNodeID localNodeNumID)
 {
    auto mgmtNode = mgmtNodes->referenceFirstNode();
    if(!mgmtNode)
    {
       log->logErr("Unexpected: No management node found in store during target pre-registration.");
-      return boost::none;
+      return std::nullopt;
    }
 
    // validate IDs for mapped targets (i.e. targets that already have a numID)
@@ -1147,14 +1167,14 @@ boost::optional<std::map<uint16_t, std::unique_ptr<StorageTarget>>> App::preregi
          log->logErr("Target sanity problem: "
             "Found targetNumID, but no corresponding string ID: " + path.str());
 
-         return boost::none;
+         return std::nullopt;
       }
 
 
       bool registerRes = preregisterTarget(*mgmtNode, targetID, targetNumID, &newTargetNumID);
       if(!registerRes)
       { // registration rejected
-         return boost::none;
+         return std::nullopt;
       }
 
       if(!targetNumID)
@@ -1167,16 +1187,28 @@ boost::optional<std::map<uint16_t, std::unique_ptr<StorageTarget>>> App::preregi
 
       try
       {
-         targets[newTargetNumID] = boost::make_unique<StorageTarget>(path, newTargetNumID,
+         targets[newTargetNumID] = std::make_unique<StorageTarget>(path, newTargetNumID,
                *timerQueue, *mgmtNodes, *mirrorBuddyGroupMapper);
          targets[newTargetNumID]->setCleanShutdown(StorageTk::checkSessionFileExists(path.str()));
+
+         const auto& target = *targets[newTargetNumID];
+         const bool onNVMe = target.isOnNVMe();
+         const ForceWriteDirectMode directMode = cfg->getForceWriteDirectMode();
+         const char* writeMode = !target.isDirectIOCapable() ? "buffered"
+            : directMode == ForceWriteDirectMode::Force ? "direct"
+            : (directMode == ForceWriteDirectMode::Auto && onNVMe) ? "adaptive"
+            : "buffered";
+         LOG(GENERAL, NOTICE, "Storage target write mode.", ("targetID", newTargetNumID),
+               ("path", path.str()), ("onNVMe", onNVMe),
+               ("directIOCapable", target.isDirectIOCapable()),
+               ("dioAlignment", target.getLogicalBlockSize()), ("writeMode", writeMode));
       }
       catch (const std::system_error& e)
       {
          LOG(GENERAL, ERR, "Error while initializing target directory.",
                ("component", e.what()),
                ("error", e.code().message()));
-         return boost::none;
+         return std::nullopt;
       }
    }
 
@@ -1430,42 +1462,6 @@ bool App::deleteSessionFiles()
    }
 
    return retVal;
-}
-
-bool App::openLibZfs()
-{
-   if(!dlOpenHandleLibZfs)
-   {
-      dlOpenHandleLibZfs = dlopen(APP_LIB_ZFS_NAME, RTLD_LAZY);
-
-      if(!dlOpenHandleLibZfs)
-      {
-         LOG(GENERAL, ERR, "Error loading " + std::string(APP_LIB_ZFS_NAME) + ". "
-              "Please make sure the libzfs2 development packages are installed.",
-              ("System error", dlerror()));
-         libZfsErrorReported = true;
-
-         return false;
-      }
-   }
-
-   return true;
-}
-
-bool App::closeLibZfs()
-{
-   if(dlOpenHandleLibZfs)
-   {
-      if(dlclose(dlOpenHandleLibZfs) )
-      {
-         LOG(GENERAL, ERR, "Error closing " + std::string(APP_LIB_ZFS_NAME) + ".",
-               ("System error", dlerror()));
-         libZfsErrorReported = true;
-         return false;
-      }
-   }
-
-   return true;
 }
 
 void App::checkTargetsUUIDs()

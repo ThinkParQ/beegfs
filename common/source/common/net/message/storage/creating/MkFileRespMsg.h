@@ -1,7 +1,12 @@
 #pragma once
 
 #include <common/net/message/NetMessage.h>
+#include <common/storage/CacheObjectMetadata.h>
 #include <common/storage/EntryInfo.h>
+#include <common/storage/StatData.h>
+
+// msg carries the parent directory's post-op stat data and cache metadata (client meta caching)
+#define MKFILERESPMSG_COMPAT_HAS_POSTOPSTAT  1
 
 class MkFileRespMsg : public NetMessageSerdes<MkFileRespMsg>
 {
@@ -27,6 +32,13 @@ class MkFileRespMsg : public NetMessageSerdes<MkFileRespMsg>
          ctx
             % obj->result
             % serdes::backedPtr(obj->entryInfoPtr, obj->entryInfo);
+
+         if (obj->isMsgHeaderCompatFeatureFlagSet(MKFILERESPMSG_COMPAT_HAS_POSTOPSTAT) )
+         {
+            ctx
+               % obj->cacheMeta
+               % obj->statData.serializeAs(StatDataFormat_NET);
+         }
       }
 
    private:
@@ -38,9 +50,19 @@ class MkFileRespMsg : public NetMessageSerdes<MkFileRespMsg>
       // for deserialization
       EntryInfo entryInfo;
 
+      CacheObjectMetadata cacheMeta;
+      StatData statData;
+
    public:
 
       // inliners
+
+      void addPostOpStat(const CacheObjectMetadata& cacheMeta, const StatData& statData)
+      {
+         this->cacheMeta = cacheMeta;
+         this->statData = statData;
+         addMsgHeaderCompatFeatureFlag(MKFILERESPMSG_COMPAT_HAS_POSTOPSTAT);
+      }
 
       // getters & setters
       int getResult()

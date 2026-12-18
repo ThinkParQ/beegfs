@@ -8,6 +8,9 @@
 
 #define HARDLINKMSG_FLAG_HAS_EVENT           2 /* contains file event logging information */
 
+// ask for the target directory's post-op stat data in the response (older metas ignore it)
+#define HARDLINKMSG_COMPAT_FLAG_POSTOPSTAT 1
+
 /* This is the HardlinkMsg class, deserialization is not implemented, as the client is not
  * supposed to deserialize the message. There is also only a basic constructor, if a full
  * constructor is needed, it can be easily added later on */
@@ -21,7 +24,7 @@ static inline void HardlinkMsg_initFromEntryInfo(HardlinkMsg* this, const EntryI
    const char* toName, unsigned toNameLen, const struct FileEvent* fileEvent);
 
 // virtual functions
-extern void HardlinkMsg_serializePayload(NetMessage* this, SerializeCtx* ctx);
+void HardlinkMsg_serializePayload(NetMessage* this, SerializeCtx* ctx);
 
 
 struct HardlinkMsg

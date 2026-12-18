@@ -124,5 +124,5 @@ class FsckFsID
 };
 
 template<>
-struct ListSerializationHasLength<FsckFsID> : boost::false_type {};
+struct ListSerializationHasLength<FsckFsID> : std::false_type {};
 

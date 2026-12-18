@@ -7,6 +7,7 @@
 #include <common/threading/AtomicInt64.h>
 #include <common/threading/Mutex.h>
 #include <common/threading/RWLock.h>
+#include <common/storage/CacheId.h>
 #include <common/storage/PathInfo.h>
 #include <common/storage/EntryInfo.h>
 #include <common/storage/StorageDefinitions.h>
@@ -17,7 +18,7 @@
 #include <common/toolkit/MetadataTk.h>
 #include <common/toolkit/tree/IntMapIter.h>
 #include <filesystem/FhgfsInode.h>
-#include <components/InvalReader.h>
+#include <components/CacheObject.h>
 #include <net/filesystem/RemotingIOInfo.h>
 #include <toolkit/BitStore.h>
 #include <os/OsCompat.h>
@@ -43,7 +44,6 @@
                                                // if set switches to sync writes to faster notify
                                                // applications
 #define BEEGFS_INODE_BIT_PAGED               1 // the inode was written to from page functions
-#define BEEGFS_INODE_BIT_METADATA_VALID      2 // cached metadata is considered valid
 
 #define BEEGFS_INODE_BIT_PATTERN_STALE       3 // the stripe pattern has changed and should update
 
@@ -98,52 +98,57 @@ struct FhgfsIsizeHints
 
 // kernel inode cache helpers
 
-extern void FhgfsInode_initOnce(FhgfsInode* this);
-extern void FhgfsInode_allocInit(FhgfsInode* this);
-extern void FhgfsInode_destroyUninit(FhgfsInode* this);
+void FhgfsInode_initOnce(FhgfsInode* this);
+void FhgfsInode_allocInit(FhgfsInode* this);
+void FhgfsInode_destroyUninit(FhgfsInode* this);
 
 
 // public extern
 
-extern FhgfsOpsErr FhgfsInode_referenceHandle(FhgfsInode* this, struct dentry* dentry,
+FhgfsOpsErr FhgfsInode_referenceHandle(FhgfsInode* this, struct dentry* dentry,
    int openFlags, bool allowRWHandle, LookupIntentInfoOut* lookupInfo,
    FileHandleType* outHandleType, uint32_t* outVersion);
-extern FhgfsOpsErr FhgfsInode_releaseHandle(FhgfsInode* this, FileHandleType handleType,
+FhgfsOpsErr FhgfsInode_releaseHandle(FhgfsInode* this, FileHandleType handleType,
    struct dentry* dentry);
-extern bool FhgfsInode_hasWriteHandle(FhgfsInode* this);
+bool FhgfsInode_hasWriteHandle(FhgfsInode* this);
 
-extern void FhgfsInode_getRefIOInfo(FhgfsInode* this, FileHandleType handleType,
+void FhgfsInode_getRefIOInfo(FhgfsInode* this, FileHandleType handleType,
    unsigned accessFlags, RemotingIOInfo* outIOInfo);
 
-extern void FhgfsInode_fileCacheExclusiveLock(FhgfsInode* this);
-extern void FhgfsInode_fileCacheExclusiveUnlock(FhgfsInode* this);
-extern int FhgfsInode_fileCacheExclusiveTryLock(FhgfsInode* this);
-extern void FhgfsInode_fileCacheSharedLock(FhgfsInode* this);
-extern void FhgfsInode_fileCacheSharedUnlock(FhgfsInode* this);
+void FhgfsInode_fileCacheExclusiveLock(FhgfsInode* this);
+void FhgfsInode_fileCacheExclusiveUnlock(FhgfsInode* this);
+int FhgfsInode_fileCacheExclusiveTryLock(FhgfsInode* this);
+void FhgfsInode_fileCacheSharedLock(FhgfsInode* this);
+void FhgfsInode_fileCacheSharedUnlock(FhgfsInode* this);
 
-extern struct CacheBuffer* Fhgfsinode_getFileCacheBuffer(FhgfsInode* this);
+struct CacheBuffer* Fhgfsinode_getFileCacheBuffer(FhgfsInode* this);
 
-extern bool FhgfsInode_removeRangeLockPID(FhgfsInode* this, int pid);
-extern void FhgfsInode_addRangeLockPID(FhgfsInode* this, int pid);
+bool FhgfsInode_removeRangeLockPID(FhgfsInode* this, int pid);
+void FhgfsInode_addRangeLockPID(FhgfsInode* this, int pid);
 
-extern uint64_t FhgfsInode_generateInodeID(struct super_block* sb, const char* entryID,
+uint64_t FhgfsInode_generateInodeID(struct super_block* sb, const char* entryID,
    int entryIDLen);
 
-extern struct inode* FhgfsInode_GetInodeFromEntryID(struct super_block *sb, char *entryID);
-extern unsigned FhgfsInode_getCacheValidityMS(umode_t i_mode, Config* cfg);
+unsigned FhgfsInode_getCacheValidityMS(umode_t i_mode, Config* cfg);
 
-extern bool FhgfsInode_isCacheValid(FhgfsInode* this, umode_t i_mode, Config* cfg);
-extern void FhgfsInode_setCacheValid(FhgfsInode* this);
-extern void FhgfsInode_setCacheValidUnlocked(FhgfsInode* this); //caller must already hold entryInfoLock
-extern void FhgfsInode_setParentInfo(FhgfsInode* this, NumNodeID parentNodeID);
-extern void FhgfsInode_setLocalSessionCnt(FhgfsInode* this);
+bool FhgfsInode_isCacheValid(FhgfsInode* this, umode_t i_mode, Config* cfg);
+void FhgfsInode_setParentInfo(FhgfsInode* this, NumNodeID parentNodeID);
+
+void FhgfsInode_doUpdateCacheObjectFromRPC(FhgfsInode* this, App* app,
+   CacheId newCid, uint64_t newVersion, uint64_t sessionEpoch, bool metaWatches);
+
+static inline void FhgfsInode_updateCacheObjectFromRPC(FhgfsInode* this, App* app,
+   CacheId newCid, uint64_t newVersion, uint64_t sessionEpoch)
+{
+   FhgfsInode_doUpdateCacheObjectFromRPC(this, app, newCid, newVersion, sessionEpoch, false);
+}
 
 // private extern
 
-extern FileHandleType __FhgfsInode_openFlagsToHandleType(int openFlags);
-extern FhgfsOpsErr __FhgfsInode_referenceTrunc(FhgfsInode* this, App* app, int openFlag,
+FileHandleType __FhgfsInode_openFlagsToHandleType(int openFlags);
+FhgfsOpsErr __FhgfsInode_referenceTrunc(FhgfsInode* this, App* app, int openFlag,
    struct dentry* dentry);
-extern void __FhgfsInode_initOpenIOInfo(FhgfsInode* this, FhgfsInodeFileHandle* fileHandle,
+void __FhgfsInode_initOpenIOInfo(FhgfsInode* this, FhgfsInodeFileHandle* fileHandle,
    unsigned accessFlags, PathInfo* pathInfo, RemotingIOInfo* outIOInfo);
 
 
@@ -199,7 +204,7 @@ static inline uint64_t FhgfsInode_getNumDirtyPages(FhgfsInode* this);
 static inline void FhgfsInode_setNumDirtyPages(FhgfsInode* this, uint64_t value);
 static inline bool FhgfsInode_getHasDirtyPages(FhgfsInode* this);
 
-static inline void FhgfsInode_setParentNodeID(FhgfsInode* this, NumNodeID parentNodeID);
+static inline void FhgfsInode_setParentNodeIDUnlocked(FhgfsInode* this, NumNodeID parentNodeID);
 static inline NumNodeID FhgfsInode_getParentNodeID(FhgfsInode* this);
 
 static inline void FhgfsInode_incWriteBackCounter(FhgfsInode* this);
@@ -219,8 +224,6 @@ static inline int FhgfsInode_getHasPageWriteFlag(FhgfsInode* this);
 static inline void FhgfsInode_setStripePatternStale(FhgfsInode* this);
 static inline void FhgfsInode_clearStripePatternStaleFlag(FhgfsInode* this);
 static inline bool FhgfsInode_isStripePatternStale(FhgfsInode* this);
-
-static inline void OsTypeConv_kstatFhgfsToOs(const struct inode *inode, fhgfs_stat* fhgfsStat, struct kstat* kStat);
 
 #if defined(KERNEL_HAS_IDMAPPED_MOUNTS)
 static inline void OsTypeConv_iattrOsToFhgfs(struct mnt_idmap* idmap, const struct inode *inode,
@@ -301,37 +304,35 @@ struct FhgfsInode
    uint32_t metaVersion;  /* protected by entryInfoLock (which would subsume a more granular lock).
                           used as a way to invalidate the cache due to internal metadata changes 
                           (like stripe pattern change) via lookup::revalidateIntent. */
-   int32_t localSessionCnt; /* Metadata gen inode is aware of .Used during inode cache validation check
-                          to know if meta has been rebooted and inode cache might be stale. */
    atomic_t modified; // tracks whether the inode data has been written since its last full flush
    atomic_t coRWInProg; //Coherent read/write in progress.
+   /* InvalWatch version of the attrs currently applied; 0 means unversioned. Only meaningful
+    * within cacheSession, reset to 0 whenever that advances: comparing across sessions would let
+    * a stale high number reject correct fresh data.
+    * atomic64 so the InvalReader thread can read it without taking entryInfoLock. */
+   atomic64_t cachedVersion;
+   /* mtime (sec) and size the page cache was last fully invalidated for. A read only mmap may
+    * skip invalidation while the inode still has these values. protected by i_lock */
+   time64_t pagesMTime;
+   loff_t pagesSize;
    #if defined(KERNEL_HAS_IDMAPPED_MOUNTS)      /* >= 6.3 */
     struct mnt_idmap *idmap;                /* always non-NULL; default &nop_mnt_idmap */
    #elif defined(KERNEL_HAS_USER_NS_MOUNTS)    /* 5.15–6.2 */
     struct user_namespace *mnt_userns;      /* always non-NULL; default &init_user_ns */
    #endif
 
+   /* Per-subscription state carrier for the cache-invalidation protocol.
+    * Lifetime is bound to this FhgfsInode: allocated on the first
+    * subscribing RPC response that returns a CacheId, never
+    * removed by invalidation, freed here in FhgfsInode_destroyUninit. NULL
+    * for inodes that were never subscribed (never cached either —
+    * isCacheValid forces a refetch when co is NULL). co->session holds the
+    * meta-node epoch reference. */
+   CacheObject *co;
    struct BeeGFSNFS4AclCache __rcu *nfs4_acl_cache; /* RCU-protected per-inode NFS4 ACL cache */
+
 };
 
-// New API for asynchronous cache invalidation
-// Note: all these cache-invalidation functions are not really synchronized.
-// Also, a lot of the code reading metadata from inodes is probably not well protected...
-
-static inline bool FhgfsInode_isValid(FhgfsInode* this)
-{
-   return test_bit(BEEGFS_INODE_BIT_METADATA_VALID, &this->flags);
-}
-
-static inline void FhgfsInode_invalidate(FhgfsInode* this)
-{
-   clear_bit(BEEGFS_INODE_BIT_METADATA_VALID, &this->flags);
-}
-
-static inline void FhgfsInode_setValid(FhgfsInode* this)
-{
-   set_bit(BEEGFS_INODE_BIT_METADATA_VALID, &this->flags);
-}
 
 int FhgfsInode_getNumRangeLockPIDs(FhgfsInode* this)
 {
@@ -611,10 +612,13 @@ int FhgfsInode_handleTypeToOpenFlags(FileHandleType handleType)
 }
 /**
  * Invalidate the cache of an inode
+ * Called from local self-mutations (setAttr, rename,
+ * hardlink) where the client knows the cached attribs are now stale.
  */
 void FhgfsInode_invalidateCache(FhgfsInode* this)
 {
-   clear_bit(BEEGFS_INODE_BIT_METADATA_VALID, &this->flags);
+   if (this->co)
+      CacheObject_invalidate(this->co, 0);
    Time_setZero(&this->dataCacheTime);
 }
 
@@ -648,7 +652,7 @@ bool FhgfsInode_getHasDirtyPages(FhgfsInode* this)
    return !!FhgfsInode_getNumDirtyPages(this);
 }
 
-void FhgfsInode_setParentNodeID(FhgfsInode* this, NumNodeID parentNodeID)
+void FhgfsInode_setParentNodeIDUnlocked(FhgfsInode* this, NumNodeID parentNodeID)
 {
    this->parentNodeID = parentNodeID;
 }
@@ -754,6 +758,11 @@ void FhgfsInode_initIsizeHints(FhgfsInode* this, FhgfsIsizeHints* outISizeHints)
       {
          outISizeHints->ignoreIsize = true;
       }
+
+      // buffered mode: written since the last flush, the remote size may not include it yet
+      if (!FhgfsInode_getHasPageWriteFlag(this)
+            && READ_ONCE(this->fileCacheBuffer.bufType) == FileBufferType_WRITE)
+         outISizeHints->ignoreIsize = true;
    }
 }
 
@@ -1077,59 +1086,6 @@ static inline gid_t Fhgfs_gid_for_fs(const struct inode *inode,
 #endif
 
 #endif /* BEEGFS_DISABLE_IDMAPPING */
-
-/**
- * @param kStat unused fields will be set to zero
- *
- * UID/GID translation for idmapped mounts (≥ 6.3)
- * -----------------------------------------------
- *
- * For idmapped mounts, the Linux VFS introduced `struct mnt_idmap` together with
- * the vfsuid/vfsgid abstractions. These encapsulate a kuid/kgid plus the mount’s
- * idmap context, allowing correct translation between the mount’s view of IDs
- * and the filesystem’s user namespace.
- *
- * Earlier kernels (5.15 – 6.2) exposed only `mnt_userns` and required direct
- * use of `make_kuid()`/`from_kuid()` relative to that namespace. This was
- * sufficient because there was only one level of mapping between the mount’s
- * userns and the superblock’s userns.
- *
- * Starting with 6.3, mounts can have complex stacked idmaps, and plain
- * `make_kuid()` cannot express the correct mapping path between the mount
- * idmap and the filesystem’s user namespace. Instead, we must:
- *
- *   1. Build a `vfsuid`/`vfsgid` with `make_vfsuid()` / `make_vfsgid()`
- *      to carry both the numeric ID and its idmap context.
- *   2. Collapse it back to kernel-space kuid/kgid via
- *      `vfsuid_into_kuid()` / `vfsgid_into_kgid()`.
- *
- * This ensures that ownership seen by user space through an idmapped mount
- * is accurately reflected when converting back to kernel identifiers.
- *
- * If the mapping fails (invalid or unmapped ID), we fall back to UID/GID 65534
- * (“nobody”) to avoid exposing INVALID_UID (4294967295).
- */
-static inline void OsTypeConv_kstatFhgfsToOs(const struct inode *inode, fhgfs_stat* fhgfsStat, struct kstat* kStat)
-{
-   struct user_namespace* ns = FhgfsInode_getUserns(inode);
-   memset(kStat, 0, sizeof(*kStat));
-
-   kStat->mode = fhgfsStat->mode;
-   kStat->nlink = fhgfsStat->nlink;
-
-   kStat->uid = make_kuid(ns, fhgfsStat->uid);
-   kStat->gid = make_kgid(ns, fhgfsStat->gid);
-
-   kStat->size = fhgfsStat->size;
-   kStat->blocks = fhgfsStat->blocks;
-   kStat->atime.tv_sec = fhgfsStat->atime.tv_sec;
-   kStat->atime.tv_nsec = fhgfsStat->atime.tv_nsec;
-   kStat->mtime.tv_sec = fhgfsStat->mtime.tv_sec;
-   kStat->mtime.tv_nsec = fhgfsStat->mtime.tv_nsec;
-   kStat->ctime.tv_sec = fhgfsStat->ctime.tv_sec; // attrib change time (not creation time)
-   kStat->ctime.tv_nsec = fhgfsStat->ctime.tv_nsec; // attrib change time (not creation time)
-}
-
 
 /**
  * Convert kernel iattr to fhgfsAttr. Also update the inode with the new attributes.

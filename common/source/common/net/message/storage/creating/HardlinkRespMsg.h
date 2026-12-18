@@ -1,15 +1,15 @@
 #pragma once
 
-#include <common/net/message/SimpleIntMsg.h>
+#include <common/net/message/PostOpIntMsg.h>
 
-class HardlinkRespMsg : public SimpleIntMsg
+class HardlinkRespMsg : public PostOpIntMsg
 {
    public:
-      HardlinkRespMsg(int result) : SimpleIntMsg(NETMSGTYPE_HardlinkResp, result)
+      HardlinkRespMsg(int result) : PostOpIntMsg(NETMSGTYPE_HardlinkResp, result)
       {
       }
 
-      HardlinkRespMsg() : SimpleIntMsg(NETMSGTYPE_HardlinkResp)
+      HardlinkRespMsg() : PostOpIntMsg(NETMSGTYPE_HardlinkResp)
       {
       }
 

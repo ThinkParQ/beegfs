@@ -17,6 +17,10 @@ bool IBVBuffer_init(IBVBuffer* buffer, IBVCommContext* ctx, size_t bufLen,
    count = (bufLen + fragmentLen - 1) / fragmentLen;
    bufLen = MIN(fragmentLen, bufLen);
 
+   // set before allocating, so that IBVBuffer_free() on the fail path releases what was allocated
+   buffer->bufferSize = bufLen;
+   buffer->bufferCount = count;
+
    buffer->dma_dir = dma_dir;
    buffer->buffers = kzalloc(count * sizeof(*buffer->buffers), GFP_KERNEL);
    buffer->lists = kzalloc(count * sizeof(*buffer->lists), GFP_KERNEL);
@@ -44,9 +48,7 @@ bool IBVBuffer_init(IBVBuffer* buffer, IBVCommContext* ctx, size_t bufLen,
       BUG_ON(buffer->lists[i].addr == 0);
    }
 
-   buffer->bufferSize = bufLen;
    buffer->listLength = count;
-   buffer->bufferCount = count;
    return true;
 
 fail:
@@ -119,13 +121,17 @@ void IBVBuffer_free(IBVBuffer* buffer, IBVCommContext* ctx)
    }
 
    if (buffer->mr)
+   {
       ib_dereg_mr(buffer->mr);
+      buffer->mr = NULL;
+   }
 
-   if (buffer->buffers)
-      kfree(buffer->buffers);
+   SAFE_KFREE(buffer->buffers);
+   SAFE_KFREE(buffer->lists);
 
-   if (buffer->lists)
-      kfree(buffer->lists);
+   buffer->bufferSize = 0;
+   buffer->bufferCount = 0;
+   buffer->listLength = 0;
 }
 
 ssize_t IBVBuffer_fill(IBVBuffer* buffer, struct iov_iter* iter)

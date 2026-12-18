@@ -5,17 +5,6 @@
 #include <common/storage/striping/StripePattern.h>
 #include <common/storage/StorageDefinitions.h>
 
-#define TABLE_NAME_DIR_ENTRIES "dirEntries"
-#define TABLE_NAME_FILE_INODES "fileInodes"
-#define TABLE_NAME_DIR_INODES "dirInodes"
-#define TABLE_NAME_CHUNKS "chunks"
-#define TABLE_NAME_STRIPE_PATTERNS "stripePatterns"
-#define TABLE_NAME_CONT_DIRS "contDirs"
-#define TABLE_NAME_FSIDS "fsIDs"
-#define TABLE_NAME_USED_TARGETS "usedTargets"
-
-#define TABLE_NAME_MODIFICATION_EVENTS "modificationEvents"
-
 enum FsckRepairAction
 {
    FsckRepairAction_DELETEDENTRY = 0,

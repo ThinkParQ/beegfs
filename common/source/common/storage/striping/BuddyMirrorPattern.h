@@ -34,7 +34,7 @@ class BuddyMirrorPattern : public StripePattern
        * Note: for deserialization only
        */
       BuddyMirrorPattern(unsigned chunkSize,
-         boost::optional<StoragePoolId> storagePoolId = StoragePoolStore::DEFAULT_POOL_ID):
+         std::optional<StoragePoolId> storagePoolId = StoragePoolStore::DEFAULT_POOL_ID):
          StripePattern(StripePatternType_BuddyMirror, chunkSize, storagePoolId) { }
 
       // (de)serialization

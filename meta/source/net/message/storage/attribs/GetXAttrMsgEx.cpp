@@ -39,6 +39,7 @@ std::unique_ptr<MirroredMessageResponseState> GetXAttrMsgEx::executeLocally(Resp
 
    App* app = Program::getApp();
    Config* config = app->getConfig();
+   CacheId inodeCid = CACHE_ID_NONE;
    if (!config->getStoreClientXAttrs())
    {
       LogContext(logContext).log(Log_ERR,
@@ -47,7 +48,7 @@ std::unique_ptr<MirroredMessageResponseState> GetXAttrMsgEx::executeLocally(Resp
       getXAttrRes = FhgfsOpsErr_NOTSUPP;
       goto resp;
    }
-   add_target_watch_for_connected_watcher(ctx, entryInfo);
+   inodeCid = mint_inode_cacheid_for_connected_watcher(ctx, entryInfo);
    // Clamp buffer size to the maximum the NetMsg can handle, plus one byte in the (unlikely) case
    // the on-disk metadata is larger than that.
    if (size > MsgHelperXAttr::MAX_VALUE_SIZE)
@@ -67,9 +68,10 @@ resp:
    resp.setGetXAttrValue(xAttrValue);
    resp.setSize(size);
    resp.setGetXAttrResult(getXAttrRes);
+   resp.setInodeCacheId(inodeCid);
 
    app->getNodeOpStats()->updateNodeOp(ctx.getSocket()->getPeerIP(), MetaOpCounter_GETXATTR,
       getMsgHeaderUserID() );
 
-   return boost::make_unique<ResponseState>(std::move(resp));
+   return std::make_unique<ResponseState>(std::move(resp));
 }

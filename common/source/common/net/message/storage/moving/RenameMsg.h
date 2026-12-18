@@ -7,6 +7,9 @@
 
 #define RENAMEMSG_FLAG_HAS_EVENT       1 /* contains file event logging information */
 
+// client asks for the directories' post-op stat data in the response (older metas ignore it)
+#define RENAMEMSG_COMPAT_FLAG_POSTOPSTAT 1
+
 class RenameMsg : public MirroredMessageBase<RenameMsg>
 {
    friend class AbstractNetMessageFactory;

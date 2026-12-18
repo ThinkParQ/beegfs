@@ -14,7 +14,7 @@ static inline void NicAddressList_uninit(NicAddressList* this);
 static inline void NicAddressList_append(NicAddressList* this, NicAddress* nicAddress);
 static inline size_t NicAddressList_length(NicAddressList* this);
 
-extern bool NicAddressList_equals(NicAddressList* this, NicAddressList* other);
+bool NicAddressList_equals(NicAddressList* this, NicAddressList* other);
 
 struct NicAddressList
 {

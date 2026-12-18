@@ -55,14 +55,14 @@ std::unique_ptr<MirroredMessageResponseState> SetDirPatternMsgEx::executeLocally
       : 0;
 
    if (actorUID != 0 && !app->getConfig()->getSysAllowUserSetPattern())
-      return boost::make_unique<ResponseState>(FhgfsOpsErr_PERM);
+      return std::make_unique<ResponseState>(FhgfsOpsErr_PERM);
 
    if (pattern->getChunkSize() < STRIPEPATTERN_MIN_CHUNKSIZE ||
        !MathTk::isPowerOfTwo(pattern->getChunkSize()))
    { // check of stripe pattern details validity failed
       LOG(GENERAL, ERR, "Received an invalid pattern chunksize",
           ("chunkSize", pattern->getChunkSize()));
-      return boost::make_unique<ResponseState>(FhgfsOpsErr_INTERNAL);
+      return std::make_unique<ResponseState>(FhgfsOpsErr_INTERNAL);
    }
 
    // verify owner of root dir
@@ -76,7 +76,7 @@ std::unique_ptr<MirroredMessageResponseState> SetDirPatternMsgEx::executeLocally
             || (isMirrored && rootOwnerID != localGroupID))
       {
          LogContext(logContext).log(Log_DEBUG, "This node does not own the root directory.");
-         return boost::make_unique<ResponseState>(FhgfsOpsErr_NOTOWNER);
+         return std::make_unique<ResponseState>(FhgfsOpsErr_NOTOWNER);
       }
    }
 
@@ -84,7 +84,7 @@ std::unique_ptr<MirroredMessageResponseState> SetDirPatternMsgEx::executeLocally
       true);
 
    if (unlikely(!dir))
-      return boost::make_unique<ResponseState>(FhgfsOpsErr_PATHNOTEXISTS);
+      return std::make_unique<ResponseState>(FhgfsOpsErr_PATHNOTEXISTS);
 
    // entry is a directory
    retVal = dir->setStripePattern(*pattern, actorUID);
@@ -93,7 +93,7 @@ std::unique_ptr<MirroredMessageResponseState> SetDirPatternMsgEx::executeLocally
       LogContext(logContext).logErr("Update of stripe pattern failed. "
          "DirID: " + entryInfo->getEntryID());
       metaStore->releaseDir(entryInfo->getEntryID());
-      return boost::make_unique<ResponseState>(retVal);
+      return std::make_unique<ResponseState>(retVal);
    }
 
    // Ignore if the request did not contain RST configuration:
@@ -109,7 +109,7 @@ std::unique_ptr<MirroredMessageResponseState> SetDirPatternMsgEx::executeLocally
             LogContext(logContext).logErr("Failed to clear RST info; "
                "DirID: " +  entryInfo->getEntryID());
             metaStore->releaseDir(entryInfo->getEntryID());
-            return boost::make_unique<ResponseState>(retVal);
+            return std::make_unique<ResponseState>(retVal);
          }
       }
       else
@@ -120,7 +120,7 @@ std::unique_ptr<MirroredMessageResponseState> SetDirPatternMsgEx::executeLocally
             LogContext(logContext).logErr("Storing remote storage targets failed. "
                "DirID: " + entryInfo->getEntryID());
             metaStore->releaseDir(entryInfo->getEntryID());
-            return boost::make_unique<ResponseState>(retVal);
+            return std::make_unique<ResponseState>(retVal);
          }
       }
    }
@@ -128,7 +128,7 @@ std::unique_ptr<MirroredMessageResponseState> SetDirPatternMsgEx::executeLocally
    metaStore->releaseDir(entryInfo->getEntryID());
    if (!isSecondary && retVal == FhgfsOpsErr_SUCCESS)
       invalidate_target_by_entryid(entryInfo->getEntryID());
-   return boost::make_unique<ResponseState>(retVal);
+   return std::make_unique<ResponseState>(retVal);
 }
 
 void SetDirPatternMsgEx::forwardToSecondary(ResponseContext& ctx)

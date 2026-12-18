@@ -122,7 +122,7 @@ TEST_F(TestTable, dataHandling)
 TEST_F(TestTable, bulkInsert)
 {
    {
-      boost::shared_ptr<Buffer<Data> > buf1, buf2;
+      std::shared_ptr<Buffer<Data> > buf1, buf2;
 
       buf1 = this->table->bulkInsert();
       buf2 = this->table->bulkInsert();
@@ -149,7 +149,7 @@ TEST_F(TestTable, bulkInsert)
 
    // another bulk insert is fine, no modifications happened yet
    {
-      boost::shared_ptr<Buffer<Data> > buf;
+      std::shared_ptr<Buffer<Data> > buf;
 
       buf = this->table->bulkInsert();
 

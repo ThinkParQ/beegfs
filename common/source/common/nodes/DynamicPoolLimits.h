@@ -55,56 +55,5 @@ class DynamicPoolLimits
       {
          return this->emergencyDynamicLimit;
       }
-
-
-      // inliners
-      CapacityPoolType getPoolTypeFromFreeCapacity(int64_t freeCapacity) const
-      {
-         if(freeCapacity > this->lowLimit)
-            return CapacityPool_NORMAL;
-
-         if(freeCapacity > this->emergencyLimit)
-            return CapacityPool_LOW;
-
-         return CapacityPool_EMERGENCY;
-      }
-
-      /**
-       * @return whether the dynamically raised limit is active for the "NORMAL" pool, determined
-       *         from the given minimum/maximum free space and the normalSpreadThreshold
-       */
-      bool demotionActiveNormalPool(const MinMaxStore<int64_t>& freeMinMax) const
-      {
-         int64_t spread = freeMinMax.getMax() - freeMinMax.getMin();
-         return spread > this->normalSpreadThreshold;
-      }
-
-      /**
-       * @return whether the dynamically raised limit is active for the "LOW" pool, determined from
-       *         the given minimum/maximum free space and the lowSpreadThreshold
-       */
-      bool demotionActiveLowPool(const MinMaxStore<int64_t>& freeMinMax) const
-      {
-         int64_t spread = freeMinMax.getMax() - freeMinMax.getMin();
-         return spread > this->lowSpreadThreshold;
-      }
-
-      /**
-       * @return whether a target currently assigned to the NORMAL pool should be demoted to
-       *         the LOW pool under the assumption that demotion is active.
-       */
-      bool demoteNormalToLow(int64_t free) const
-      {
-         return free <= this->lowDynamicLimit;
-      }
-
-      /**
-       * @return whether a target currently assigned to the LOW pool should be demoted to
-       *         the EMERGENCY pool under the assumption that demotion is active.
-       */
-      bool demoteLowToEmergency(int64_t free) const
-      {
-         return free <= this->emergencyDynamicLimit;
-      }
 };
 

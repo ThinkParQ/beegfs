@@ -34,7 +34,7 @@ static inline size_t InodeRefStore_getSize(InodeRefStore* this);
 
 
 // static
-extern int __InodeRefStore_keyComparator(const void* key1, const void* key2);
+int __InodeRefStore_keyComparator(const void* key1, const void* key2);
 
 
 struct InodeRefStore

@@ -20,12 +20,12 @@ static inline MountConfig* MountConfig_construct(void);
 static inline void MountConfig_uninit(MountConfig* this);
 static inline void MountConfig_destruct(MountConfig* this);
 
-extern bool MountConfig_parseFromRawOptions(MountConfig* this, char* mountOptions);
+bool MountConfig_parseFromRawOptions(MountConfig* this, char* mountOptions);
 #ifdef KERNEL_HAS_ONLY_INIT_FS_CONTEXT
-extern int MountConfig_parseParam(MountConfig* this, struct fs_context* fc,
+int MountConfig_parseParam(MountConfig* this, struct fs_context* fc,
    struct fs_parameter* param);
 #endif
-extern void MountConfig_showOptions(MountConfig* this, struct seq_file* sf);
+void MountConfig_showOptions(MountConfig* this, struct seq_file* sf);
 
 
 struct MountConfig

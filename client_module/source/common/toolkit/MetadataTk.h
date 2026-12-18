@@ -32,7 +32,7 @@ typedef struct LookupIntentInfoIn LookupIntentInfoIn;
 struct FileEvent;
 
 
-extern bool MetadataTk_getRootEntryInfoCopy(App* app, EntryInfo* outEntryInfo);
+bool MetadataTk_getRootEntryInfoCopy(App* app, EntryInfo* outEntryInfo);
 
 // inliners
 #if defined(KERNEL_HAS_IDMAPPED_MOUNTS)

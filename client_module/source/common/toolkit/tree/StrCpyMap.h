@@ -21,10 +21,10 @@ static inline size_t StrCpyMap_length(StrCpyMap* this);
 
 static inline void StrCpyMap_clear(StrCpyMap* this);
 
-extern struct StrCpyMapIter StrCpyMap_find(StrCpyMap* this, const char* searchKey);
-extern struct StrCpyMapIter StrCpyMap_begin(StrCpyMap* this);
+struct StrCpyMapIter StrCpyMap_find(StrCpyMap* this, const char* searchKey);
+struct StrCpyMapIter StrCpyMap_begin(StrCpyMap* this);
 
-extern int compareStrCpyMapElems(const void* key1, const void* key2);
+int compareStrCpyMapElems(const void* key1, const void* key2);
 
 
 struct StrCpyMapElem

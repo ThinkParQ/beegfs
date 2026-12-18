@@ -2,7 +2,6 @@
 #include "SessionStore.h"
 
 #include <mutex>
-#include <boost/scoped_array.hpp>
 
 // these two u32 values are the first eight bytes of a session dump file.
 // in 2015.03, the first four bytes were the number of sessions in the dump, so here we use
@@ -395,7 +394,7 @@ bool SessionStore::loadFromFile(const std::string& filePath, MetaStore& metaStor
    log.log(Log_DEBUG,"load sessions from file: " + filePath);
 
    bool retVal = false;
-   boost::scoped_array<char> buf;
+   std::unique_ptr<char[]> buf;
    int readRes;
 
    struct stat statBuf;

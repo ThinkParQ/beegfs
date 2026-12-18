@@ -1,12 +1,12 @@
 #ifndef MODECHECKFS_H
 #define MODECHECKFS_H
 
-#include <boost/scoped_ptr.hpp>
-#include <vector>
-
+#include <toolkit/scoped_ptr.h>
 #include <database/FsckDB.h>
 #include <database/FsckDBException.h>
 #include <modes/Mode.h>
+
+#include <vector>
 
 class UserPrompter
 {
@@ -70,13 +70,13 @@ class ModeCheckFS : public Mode
       virtual int execute();
 
    private:
-      boost::scoped_ptr<FsckDB> database;
+      scoped_ptr<FsckDB> database;
 
       LogContext log;
 
       NodeHandle lostAndFoundNode;
       EntryInfo lostAndFoundInfo;
-      boost::shared_ptr<FsckDirInode> lostAndFoundInode;
+      std::shared_ptr<FsckDirInode> lostAndFoundInode;
 
       std::set<NumNodeID> secondariesSetBad;
 

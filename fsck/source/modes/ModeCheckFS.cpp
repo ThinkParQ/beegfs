@@ -244,7 +244,7 @@ int ModeCheckFS::execute()
 
       disposeUnusedFiles();
 
-      boost::scoped_ptr<ModificationEventHandler> modificationEventHandler;
+      scoped_ptr<ModificationEventHandler> modificationEventHandler;
 
       if (!cfg->getRunOffline())
       {
@@ -2013,7 +2013,7 @@ void ModeCheckFS::deleteFilesFromDB(FsckDirEntryList& dentries)
       if(inode.first)
       {
          this->database->getFileInodesTable()->remove(inode.second.id);
-         this->database->getChunksTable()->remove(inode.second.id);
+         this->database->getChunksTable()->remove(db::Chunk::KeyType{inode.second.id, 0 ,0});
       }
    }
 

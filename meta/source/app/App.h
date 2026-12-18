@@ -108,7 +108,7 @@ class App : public AbstractApp
       TargetStateStore* metaStateStore; // map mds targets (i.e. nodeIDs) to a state
       std::unique_ptr<StoragePoolStore> storagePoolStore; // stores (category) storage pools
 
-      MultiWorkQueue* workQueue;
+      AbstractWorkQueue* workQueue;    // MultiWorkQueue (shards==1) or ShardedWorkQueue (shards>1)
       MultiWorkQueue* commSlaveQueue;
       NetMessageFactory* netMessageFactory;
       MetaStore* metaStore;
@@ -124,6 +124,7 @@ class App : public AbstractApp
       MetaNodeOpStats* nodeOperationStats; // file system operation statistics
 
       std::string metaPathStr; // the general parent directory for all saved data
+      std::string beegfsUUID; // UUID of this BeeGFS instance, assigned by the mgmtd
       Path* inodesPath; // contains the actualy file/directory metadata
       Path* dentriesPath; // contains the file/directory structural links
       Path* buddyMirrorInodesPath; // contains the inodes for buddy mirrored inodes
@@ -178,6 +179,7 @@ class App : public AbstractApp
       void initLocalNodeIDs(NumNodeID& outLocalNumID);
       void initLocalNode(NumNodeID localNodeNumID);
       void initLocalNodeNumIDFile(NumNodeID localNodeNumID);
+      void checkAndStoreBeegfsUUID();
       bool preinitStorage();
       void checkTargetUUID();
       void initStorage();
@@ -190,7 +192,7 @@ class App : public AbstractApp
       void joinComponents();
 
       bool waitForMgmtNode();
-      bool preregisterNode(NumNodeID& outLocalNodeNumID);
+      bool preregisterNode(NumNodeID& localNodeNumID);
       bool downloadMgmtInfo(TargetConsistencyState& outInitialConsistencyState);
 
       void logInfos();
@@ -370,7 +372,7 @@ class App : public AbstractApp
          return metaBuddyCapacityPools;
       }
 
-      MultiWorkQueue* getWorkQueue() const
+      AbstractWorkQueue* getWorkQueue() const
       {
          return workQueue;
       }
@@ -413,6 +415,11 @@ class App : public AbstractApp
       std::string getMetaPath() const
       {
          return metaPathStr;
+      }
+
+      const std::string& getBeegfsUUID() const
+      {
+         return beegfsUUID;
       }
 
       MetaNodeOpStats* getNodeOpStats() const

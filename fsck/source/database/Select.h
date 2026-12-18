@@ -1,13 +1,13 @@
 #ifndef SELECT_H_
 #define SELECT_H_
 
-#include <boost/utility/result_of.hpp>
+#include <type_traits>
 
 template<typename Source, typename Fn>
 class Select
 {
    public:
-      typedef typename boost::result_of<Fn(typename Source::ElementType&)>::type ElementType;
+      typedef std::invoke_result_t<Fn, typename Source::ElementType&> ElementType;
       typedef typename Source::MarkerType MarkerType;
 
    public:

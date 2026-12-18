@@ -7,6 +7,8 @@
 #include <common/storage/StorageErrors.h>
 #include <common/toolkit/MetadataTk.h>
 #include <common/Common.h>
+#include <common/storage/CacheId.h>
+#include <common/storage/CacheObjectMetadata.h>
 #include <storage/MetaStore.h>
 #include <net/message/MirroredMessage.h>
 
@@ -35,7 +37,13 @@ class LookupIntentResponseState : public MirroredMessageResponseState
          fileHandleID(std::move(other.fileHandleID)),
          entryInfo(std::move(other.entryInfo)),
          pattern(std::move(other.pattern)),
-         pathInfo(std::move(other.pathInfo))
+         pathInfo(std::move(other.pathInfo)),
+         inodeCacheId(other.inodeCacheId),
+         dentryCacheId(other.dentryCacheId),
+         inodeInvalVersion(other.inodeInvalVersion),
+         dentryInvalVersion(other.dentryInvalVersion),
+         parentCacheMeta(other.parentCacheMeta),
+         parentPostOpStat(std::move(other.parentPostOpStat))
       {}
 
       void sendResponse(NetMessage::ResponseContext& ctx) override
@@ -55,6 +63,12 @@ class LookupIntentResponseState : public MirroredMessageResponseState
             resp.addResponseOpen(openResult, fileHandleID, pattern.get(), &pathInfo);
 
          resp.setEntryInfo(&entryInfo);
+
+         resp.setCacheIdsAndVersions(inodeCacheId,  inodeInvalVersion,
+                                     dentryCacheId, dentryInvalVersion);
+
+         if (parentPostOpStat)
+            resp.addParentPostOpStat(parentCacheMeta, *parentPostOpStat);
 
          ctx.sendResponse(resp);
       }
@@ -122,8 +136,28 @@ class LookupIntentResponseState : public MirroredMessageResponseState
       std::unique_ptr<StripePattern> pattern;
       PathInfo pathInfo;
 
+      CacheId inodeCacheId  = CACHE_ID_NONE;
+      CacheId dentryCacheId = CACHE_ID_NONE;
+      // 0 means unversioned — client treats absent versions as 0.
+      uint64_t inodeInvalVersion  = 0;
+      uint64_t dentryInvalVersion = 0;
+
+      // not serialized: the mirrored state stays the same
+      CacheObjectMetadata parentCacheMeta;
+      std::optional<StatData> parentPostOpStat;
+
    public:
       void setLookupResult(FhgfsOpsErr lookupRes) { lookupResult = lookupRes; }
+      void setInodeCacheId(CacheId cid) { this->inodeCacheId = cid; }
+      void setDentryCacheId(CacheId cid) { this->dentryCacheId = cid; }
+      void setInodeInvalVersion(uint64_t v)  { this->inodeInvalVersion  = v; }
+      void setDentryInvalVersion(uint64_t v) { this->dentryInvalVersion = v; }
+
+      void setParentPostOpStat(const CacheObjectMetadata& cacheMeta, const StatData& statData)
+      {
+         this->parentCacheMeta = cacheMeta;
+         this->parentPostOpStat = statData;
+      }
 
       void addResponseRevalidate(FhgfsOpsErr revalidateResult)
       {
@@ -216,6 +250,7 @@ class LookupIntentMsgEx : public MirroredMessage<LookupIntentMsg,
       FhgfsOpsErr lookupRes;
       bool inodeDataOutdated;
       EntryInfo diskEntryInfo;
+      uint64_t seqBeforeRead = 0; // inval_current_seq() before lookup() / after create()
 };
 
 

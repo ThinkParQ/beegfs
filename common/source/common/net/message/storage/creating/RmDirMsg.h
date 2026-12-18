@@ -7,6 +7,9 @@
 
 #define RMDIRMSG_FLAG_HAS_EVENT       1 /* contains file event logging information */
 
+// client asks for the parent directory's post-op stat data in the response (older metas ignore it)
+#define RMDIRMSG_COMPAT_FLAG_POSTOPSTAT 1
+
 class RmDirMsg : public MirroredMessageBase<RmDirMsg>
 {
    friend class AbstractNetMessageFactory;

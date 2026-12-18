@@ -11,7 +11,7 @@ class RmDirMsgEx : public MirroredMessage<RmDirMsg,
    std::tuple<HashDirLock, FileIDLock, FileIDLock, ParentNameLock>>
 {
    public:
-      typedef ErrorCodeResponseState<RmDirRespMsg, NETMSGTYPE_RmDir> ResponseState;
+      typedef PostOpResponseState<RmDirRespMsg, NETMSGTYPE_RmDir> ResponseState;
 
       virtual bool processIncoming(ResponseContext& ctx) override;
 

@@ -1605,7 +1605,7 @@ DB_TEST(testDeleteChunks)
    FsckChunkListIter chunksIter = chunks.begin();
 
    for (unsigned i = 0; i < NUM_DELETES; i++, chunksIter++)
-      this->db->getChunksTable()->remove(db::EntryID::fromStr(chunksIter->getID() ) );
+      this->db->getChunksTable()->remove(db::Chunk::KeyType{db::EntryID::fromStr(chunksIter->getID()), 0, 0});
 
    size_t count = countCursor(this->db->getChunksTable()->get() );
 

@@ -31,5 +31,12 @@ bool ListXAttrRespMsg_deserializePayload(NetMessage* this, DeserializeCtx* ctx)
    if (!Serialization_deserializeInt(ctx, &thisCast->returnCode) )
       return false;
 
+   if (NetMessage_isMsgHeaderCompatFeatureFlagSet(this,
+      LISTXATTRRESPMSG_COMPATFLAG_HAS_CACHEID))
+   {
+      if (!Serialization_deserializeUInt64(ctx, &thisCast->cacheId))
+         return false;
+   }
+
    return true;
 }

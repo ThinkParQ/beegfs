@@ -12,7 +12,7 @@ std::unique_ptr<NetMessage> AbstractNetMessageFactory::createFromRaw(char* recvB
       size_t bufLen) const
 {
    if(unlikely(bufLen < NETMSG_MIN_LENGTH))
-      return boost::make_unique<SimpleMsg>(NETMSGTYPE_Invalid);
+      return std::make_unique<SimpleMsg>(NETMSGTYPE_Invalid);
 
    NetMessageHeader header;
 
@@ -62,7 +62,7 @@ std::unique_ptr<NetMessage> AbstractNetMessageFactory::createFromPreprocessedBuf
          "Message type: " + netMessageTypeToStr(header->msgType) + "; "
          "Flags (hex): " + StringTk::uintToHexStr(msg->getMsgHeaderFeatureFlags() ) );
 
-      return boost::make_unique<SimpleMsg>(NETMSGTYPE_Invalid);
+      return std::make_unique<SimpleMsg>(NETMSGTYPE_Invalid);
    }
 
    // check whether the header flags are as we expect them:
@@ -73,7 +73,7 @@ std::unique_ptr<NetMessage> AbstractNetMessageFactory::createFromPreprocessedBuf
       LOG(GENERAL, WARNING, "Received a message with invalid header flags", header->msgType,
             header->msgFlags);
 
-      return boost::make_unique<SimpleMsg>(NETMSGTYPE_Invalid);
+      return std::make_unique<SimpleMsg>(NETMSGTYPE_Invalid);
    }
 
    msg->msgHeader = *header;
@@ -87,7 +87,7 @@ std::unique_ptr<NetMessage> AbstractNetMessageFactory::createFromPreprocessedBuf
          "Failed to decode message. "
          "Message type: " + netMessageTypeToStr(header->msgType));
 
-      return boost::make_unique<SimpleMsg>(NETMSGTYPE_Invalid);
+      return std::make_unique<SimpleMsg>(NETMSGTYPE_Invalid);
    }
 
    return msg;

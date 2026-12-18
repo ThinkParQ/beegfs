@@ -108,24 +108,6 @@ void TargetStateStore::syncStatesFromLists(const UInt16List& targetIDs,
 }
 
 /**
- * Atomically get target states and buddy groups together. This is important to avoid races
- * during a switch (e.g. where an outside viewer could see an offline primary).
- *
- * Of course, this implies that states and groups are also updated atomically together via
- * syncStatesAndGroupsFromLists() on the other side.
- */
-void TargetStateStore::getStatesAndGroups(const MirrorBuddyGroupMapper* buddyGroups,
-   TargetStateMap& states, MirrorBuddyGroupMap& outGroups) const
-{
-   RWLockGuard lock(rwlock, SafeRWLock_READ);
-   RWLockGuard buddyGroupsLock(buddyGroups->rwlock, SafeRWLock_READ);
-
-   states = {statesMap.begin(), statesMap.end()};
-   outGroups = buddyGroups->mirrorBuddyGroups;
-}
-
-
-/**
  * Note: If you're also getting mirror buddy groups, you probably rather want to call
  * getStatesAndGroupsAsLists() instead of this.
  */

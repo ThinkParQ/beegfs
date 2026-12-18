@@ -10,6 +10,9 @@
                                              * (i.e. do not mirror) */
 #define MKDIRMSG_FLAG_HAS_EVENT           4 /* contains file event logging information */
 
+// client asks for the parent directory's post-op stat data in the response (older metas ignore it)
+#define MKDIRMSG_COMPAT_FLAG_POSTOPSTAT 1
+
 class MkDirMsg : public MirroredMessageBase<MkDirMsg>
 {
    friend class AbstractNetMessageFactory;

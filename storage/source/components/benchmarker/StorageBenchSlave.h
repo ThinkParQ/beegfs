@@ -28,8 +28,6 @@ struct TransferDataDeleter {
 // map for the informations about a thread; key: virtual threadID, value: information about thread
 typedef std::map<int, StorageBenchThreadData> StorageBenchThreadDataMap;
 typedef StorageBenchThreadDataMap::iterator StorageBenchThreadDataMapIter;
-typedef StorageBenchThreadDataMap::const_iterator StorageBenchThreadDataMapCIter;
-typedef StorageBenchThreadDataMap::value_type StorageBenchThreadDataMapVal;
 
 
 
@@ -108,7 +106,6 @@ class StorageBenchSlave : public PThread
       int64_t getNextPackageSize(int threadID);
       int64_t getResult(uint16_t targetID);
       void getResults(UInt16List* targetIDs, StorageBenchResultsMap* outResults);
-      void getAllResults(StorageBenchResultsMap* outResults);
 
       void setStatus(StorageBenchStatus newStatus)
       {

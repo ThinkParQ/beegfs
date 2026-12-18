@@ -68,8 +68,6 @@ class FsckTkEx
       static void fsckOutput(std::string text, int optionFlags);
       // just print a formatted header with the version to the console
       static void printVersionHeader(bool toStdErr = false, bool noLogFile = false);
-      // print the progress meter which goes round and round (-\|/-)
-      static void progressMeter();
 
       static int64_t calcNeededSpace();
       static bool checkDiskSpace(Path& dbPath);
@@ -85,8 +83,6 @@ class FsckTkEx
    private:
       FsckTkEx() {}
 
-      // saves the last char output by the progress meter
-      static char progressChar;
       // a mutex that is locked by output functions to make sure the output does not get messed up
       // by two threads doing output at the same time
       static Mutex outputMutex;

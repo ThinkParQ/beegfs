@@ -93,5 +93,5 @@ class FsckDuplicateInodeInfo
 };
 
 template<>
-struct ListSerializationHasLength<FsckDuplicateInodeInfo> : boost::false_type {};
+struct ListSerializationHasLength<FsckDuplicateInodeInfo> : std::false_type {};
 

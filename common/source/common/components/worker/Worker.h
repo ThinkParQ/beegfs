@@ -19,7 +19,7 @@ DECLARE_NAMEDEXCEPTION(WorkerException, "WorkerException")
 class Worker : public PThread
 {
    public:
-      Worker(const std::string& workerID, MultiWorkQueue* workQueue, QueueWorkType workType);
+      Worker(const std::string& workerID, AbstractWorkQueue* workQueue, QueueWorkType workType);
 
       virtual ~Worker()
       {
@@ -38,7 +38,7 @@ class Worker : public PThread
       size_t bufOutLen;
       char* bufOut;
 
-      MultiWorkQueue* workQueue;
+      AbstractWorkQueue* workQueue;
       QueueWorkType workType;
 
       PersonalWorkQueue* personalWorkQueue;
@@ -78,7 +78,7 @@ class Worker : public PThread
          this->bufOutLen = bufOutLen;
       }
 
-      MultiWorkQueue* getWorkQueue() const
+      AbstractWorkQueue* getWorkQueue() const
       {
          return this->workQueue;
       }

@@ -1,7 +1,7 @@
 #include <common/toolkit/TimeFine.h>
 #include "Worker.h"
 
-Worker::Worker(const std::string& workerID, MultiWorkQueue* workQueue, QueueWorkType workType)
+Worker::Worker(const std::string& workerID, AbstractWorkQueue* workQueue, QueueWorkType workType)
     : PThread(workerID),
       log(workerID),
       terminateWithFullQueue(true),
@@ -52,7 +52,7 @@ void Worker::workLoop(QueueWorkType workType)
 {
    LOG(WORKQUEUES, DEBUG, "Ready", ("TID", System::getTID()), workType);
 
-   workQueue->incNumWorkers(); // add this worker to queue stats
+   workQueue->registerWorker(personalWorkQueue, workType); // register with queue (binds shard if sharded)
 
    while(!getSelfTerminate() || !maySelfTerminateNow() )
    {

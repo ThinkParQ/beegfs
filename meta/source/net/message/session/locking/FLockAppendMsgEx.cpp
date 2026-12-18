@@ -55,7 +55,7 @@ std::unique_ptr<MirroredMessageResponseState> FLockAppendMsgEx::executeLocally(R
    Program::getApp()->getNodeOpStats()->updateNodeOp(ctx.getSocket()->getPeerIP(),
       MetaOpCounter_FLOCKAPPEND, getMsgHeaderUserID() );
 
-   return boost::make_unique<ResponseState>(clientResult);
+   return std::make_unique<ResponseState>(clientResult);
 }
 
 void FLockAppendMsgEx::forwardToSecondary(ResponseContext& ctx)

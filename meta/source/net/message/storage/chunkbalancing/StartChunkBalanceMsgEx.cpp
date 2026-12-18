@@ -45,7 +45,7 @@ std::unique_ptr<MirroredMessageResponseState> StartChunkBalanceMsgEx::executeLoc
    {
       LogContext(__func__).log(LogTopic_CHUNKBALANCING, Log_WARNING, "Invalid FileEvent received, chunk will not be balanced: " + relativePath);
       resp.setResult(startChunkBalanceMsgRes);
-      return boost::make_unique<ResponseState>(std::move(resp));
+      return std::make_unique<ResponseState>(std::move(resp));
    }
 
    // try to start a ChunkBalance job on metadata; if it already exists, we get that job
@@ -56,7 +56,7 @@ std::unique_ptr<MirroredMessageResponseState> StartChunkBalanceMsgEx::executeLoc
       {
          LogContext(__func__).log(LogTopic_CHUNKBALANCING, Log_WARNING, "Failed to start ChunkBalanceJob component, chunk will not be balanced: " + relativePath);
          resp.setResult(startChunkBalanceMsgRes);
-         return boost::make_unique<ResponseState>(std::move(resp));
+         return std::make_unique<ResponseState>(std::move(resp));
       }
       if (!isNewJob && !chunkBalanceJob->isRunningStarting() )
       {
@@ -69,7 +69,7 @@ std::unique_ptr<MirroredMessageResponseState> StartChunkBalanceMsgEx::executeLoc
          {
             LogContext(__func__).logErr(std::string("ChunkBalancerJob join failed: ") + e.what());
             resp.setResult(startChunkBalanceMsgRes);
-            return boost::make_unique<ResponseState>(std::move(resp));
+            return std::make_unique<ResponseState>(std::move(resp));
          }
 
          if (!isJoined)
@@ -77,7 +77,7 @@ std::unique_ptr<MirroredMessageResponseState> StartChunkBalanceMsgEx::executeLoc
             LogContext(__func__).logErr("Cannot restart ChunkBalancerJob - thread still running despite status indicating otherwise.");
             startChunkBalanceMsgRes = FhgfsOpsErr_AGAIN;
             resp.setResult(startChunkBalanceMsgRes);
-            return boost::make_unique<ResponseState>(std::move(resp));
+            return std::make_unique<ResponseState>(std::move(resp));
          }
 
          chunkBalanceJob->resetSelfTerminate();
@@ -92,7 +92,7 @@ std::unique_ptr<MirroredMessageResponseState> StartChunkBalanceMsgEx::executeLoc
       case idType_INVALID:  // Invalid idType given
          LogContext(__func__).log(LogTopic_CHUNKBALANCING, Log_WARNING, "Invalid idType given, chunk will not be balanced: " + relativePath);
          resp.setResult(startChunkBalanceMsgRes);
-         return boost::make_unique<ResponseState>(std::move(resp));
+         return std::make_unique<ResponseState>(std::move(resp));
       case idType_TARGET:  // Default use case, nothing to do
          break;
       case idType_GROUP:  // Given IDs are mirror groupIDs, nothing to do at this point
@@ -100,11 +100,11 @@ std::unique_ptr<MirroredMessageResponseState> StartChunkBalanceMsgEx::executeLoc
       case idType_POOL:  // Given IDs are poolIDs, not supported yet
          LogContext(__func__).log(LogTopic_CHUNKBALANCING, Log_WARNING, "PoolIDs given but not supported, chunk will not be balanced: " + relativePath);
          resp.setResult(startChunkBalanceMsgRes);
-         return boost::make_unique<ResponseState>(std::move(resp));
+         return std::make_unique<ResponseState>(std::move(resp));
       default:
          LogContext(__func__).log(LogTopic_CHUNKBALANCING, Log_WARNING, "Invalid idType given, chunk will not be balanced: " + relativePath);
          resp.setResult(startChunkBalanceMsgRes);
-         return boost::make_unique<ResponseState>(std::move(resp));
+         return std::make_unique<ResponseState>(std::move(resp));
    }
 
    // add information of chunk to be balanced to the queue on primary
@@ -114,23 +114,19 @@ std::unique_ptr<MirroredMessageResponseState> StartChunkBalanceMsgEx::executeLoc
       {
          LogContext(__func__).log(Log_NOTICE, "Number of targetIDs and destinationIDs does not match.");
          resp.setResult(startChunkBalanceMsgRes);
-         return boost::make_unique<ResponseState>(std::move(resp));
+         return std::make_unique<ResponseState>(std::move(resp));
       }
 
+      std::vector<ChunkSyncCandidateFile> candidates;
+      candidates.reserve(targetIDs.size());
       for (size_t i = 0; i < targetIDs.size(); ++i)
-      {
-         ChunkSyncCandidateFile candidate(idType, (relativePath).c_str(), targetIDs[i], destinationIDs[i], entryInfo, fileEvent);
-         startChunkBalanceMsgRes = chunkBalanceJob->addChunkSyncCandidate(&candidate);
-         if (startChunkBalanceMsgRes != FhgfsOpsErr_SUCCESS)
-         {
-            resp.setResult(startChunkBalanceMsgRes);
-            return boost::make_unique<ResponseState>(std::move(resp));
-         }
-      }
+         candidates.emplace_back(idType, relativePath, targetIDs[i], destinationIDs[i], entryInfo, fileEvent);
+
+      startChunkBalanceMsgRes = chunkBalanceJob->addChunkSyncCandidates(candidates);
    }
 
    resp.setResult(startChunkBalanceMsgRes);
-   return boost::make_unique<ResponseState>(std::move(resp));
+   return std::make_unique<ResponseState>(std::move(resp));
 }
 
 ChunkBalancerJob*  StartChunkBalanceMsgEx::addChunkBalanceJob(bool& outIsNew)

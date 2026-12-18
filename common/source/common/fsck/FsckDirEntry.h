@@ -265,5 +265,5 @@ class FsckDirEntry
 };
 
 template<>
-struct ListSerializationHasLength<FsckDirEntry> : boost::false_type {};
+struct ListSerializationHasLength<FsckDirEntry> : std::false_type {};
 

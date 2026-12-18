@@ -38,8 +38,12 @@
 #include <common/net/message/storage/attribs/SetAttrRespMsg.h>
 #include <common/net/message/storage/attribs/StatMsg.h>
 #include <common/net/message/storage/attribs/StatRespMsg.h>
-#include <common/net/message/storage/attribs/ReadInvalidationsMsg.h>
-#include <common/net/message/storage/attribs/ReadInvalidationsRespMsg.h>
+#include <common/net/message/channel/ReadChannelMsg.h>
+#include <common/threading/BeeChannel.h>
+#include <common/net/message/channel/ReadChannelRespMsg.h>
+#include <common/net/message/channel/WriteChannelMsg.h>
+#include <common/net/message/channel/WriteChannelRespMsg.h>
+#include <components/InvalReader.h>
 #include <common/net/message/storage/TruncFileMsg.h>
 #include <common/net/message/storage/TruncFileRespMsg.h>
 #include <common/net/message/session/BumpFileVersion.h>
@@ -177,6 +181,39 @@ static struct RRPeer rrpeer_from_entryinfo(const EntryInfo* entryInfo)
    return EntryInfo_getIsBuddyMirrored(entryInfo)
       ? RRPeer_group(entryInfo->owner.group)
       : RRPeer_target(entryInfo->owner.node);
+}
+
+/**
+ * Asks for a mutation's post-op stat data if the caller wants it and caching is active: cacheId
+ * CACHE_ID_NONE until a response brings one, session epoch as of before the RPC.
+ */
+static void __FhgfsOpsRemoting_askPostOpStat(App* app, NetMessage* requestMsg, uint8_t flag,
+   CacheObjectMetadata* outCacheMeta)
+{
+   if (!outCacheMeta)
+      return;
+
+   outCacheMeta->cacheId = CACHE_ID_NONE;
+   outCacheMeta->sessionEpoch = BeeCacheSession_currentEpoch();
+   
+   // We only set the compat flag here if the meta caching feature is ON
+   // Repurpuses the compat flag as a feature gate as an optimization to avoid sending a bool
+   if (Config_getSysRemoteInvalEnabled(app->cfg) && !App_getInvalWatchFallback(app) )
+      NetMessage_addMsgHeaderCompatFeatureFlag(requestMsg, flag);
+}
+
+/**
+ * Takes the post-op stat data from a response if the meta sent it.
+ */
+static void __FhgfsOpsRemoting_takePostOpStat(const CacheObjectMetadata* cacheMeta,
+   StatData* statData, CacheObjectMetadata* outCacheMeta, fhgfs_stat* outPostOpStat)
+{
+   if (!outCacheMeta || cacheMeta->cacheId == CACHE_ID_NONE)
+      return;
+
+   outCacheMeta->cacheId = cacheMeta->cacheId;
+   outCacheMeta->version = cacheMeta->version;
+   StatData_getOsStat(statData, outPostOpStat);
 }
 
 /**
@@ -368,9 +405,11 @@ FhgfsOpsErr FhgfsOpsRemoting_statRoot(App* app, fhgfs_stat* outFhgfsStat)
  *
  * @param parentNodeID may be NULL if the caller is not interested (default)
  * @param parentEntryID may be NULL if the caller is not interested (default)
+ * @param outCacheId may be NULL if the caller is not interested (default)
  */
 FhgfsOpsErr FhgfsOpsRemoting_statAndGetParentInfo(App* app, const EntryInfo* entryInfo,
-   fhgfs_stat* outFhgfsStat, NumNodeID* outParentNodeID, char** outParentEntryID)
+   fhgfs_stat* outFhgfsStat, NumNodeID* outParentNodeID, char** outParentEntryID,
+   CacheId* outCacheId)
 {
    Logger* log = App_getLogger(app);
    const char* logContext = "Remoting (stat)";
@@ -386,6 +425,10 @@ FhgfsOpsErr FhgfsOpsRemoting_statAndGetParentInfo(App* app, const EntryInfo* ent
    FhgfsOpsErr requestRes;
    StatRespMsg* statResp;
    FhgfsOpsErr retVal;
+
+   if (outCacheId)
+      *outCacheId = CACHE_ID_NONE;
+   outFhgfsStat->sessionEpoch = BeeCacheSession_currentEpoch();
 
    // prepare request
    StatMsg_initFromEntryInfo(&requestMsg, entryInfo );
@@ -406,16 +449,22 @@ FhgfsOpsErr FhgfsOpsRemoting_statAndGetParentInfo(App* app, const EntryInfo* ent
 
    // handle result
    statResp = (StatRespMsg*)rrArgs.outRespMsg;
-   retVal = (FhgfsOpsErr)StatRespMsg_getResult(statResp);
+   retVal = statResp->result;
+
+   if (outCacheId)
+      *outCacheId = statResp->cacheId;
 
    if(retVal == FhgfsOpsErr_SUCCESS)
    {
-      StatData* statData = StatRespMsg_getStatData(statResp);
-      StatData_getOsStat(statData, outFhgfsStat);
+      StatData_getOsStat(&statResp->statData, outFhgfsStat);
+      outFhgfsStat->invalVersion = statResp->invalVersion;
 
       if (outParentNodeID)
       {
-         StatRespMsg_getParentInfo(statResp, outParentNodeID, outParentEntryID);
+         *outParentNodeID = statResp->parentNodeID;
+
+         if (likely(outParentEntryID) )
+         *outParentEntryID = StringTk_strDup(statResp->parentEntryID);
       }
    }
    else
@@ -435,10 +484,23 @@ cleanup_request:
 }
 
 /**
+ * Stat a file or directory using EntryInfo.
+ */
+FhgfsOpsErr FhgfsOpsRemoting_statDirect(App* app, const EntryInfo* entryInfo,
+   fhgfs_stat* outFhgfsStat)
+{
+   return FhgfsOpsRemoting_statAndGetParentInfo(app, entryInfo, outFhgfsStat, NULL, NULL, NULL);
+}
+
+/**
  * Modify file or dir attributes.
+ *
+ * @param outCacheMeta may be NULL; if not, asks for the entry's post-op stat data when caching is
+ *    active. The meta may not send it (cacheId CACHE_ID_NONE); if sent, it is in outPostOpStat.
  */
 FhgfsOpsErr FhgfsOpsRemoting_setAttr(App* app, const EntryInfo* entryInfo,
-   SettableFileAttribs* fhgfsAttr, int validAttribs, const struct FileEvent* event)
+   SettableFileAttribs* fhgfsAttr, int validAttribs, const struct FileEvent* event,
+   CacheObjectMetadata* outCacheMeta, fhgfs_stat* outPostOpStat)
 {
    Logger* log = App_getLogger(app);
    Config* cfg = App_getConfig(app);
@@ -475,6 +537,9 @@ FhgfsOpsErr FhgfsOpsRemoting_setAttr(App* app, const EntryInfo* entryInfo,
    // prepare request
    SetAttrMsg_initFromEntryInfo(&requestMsg, entryInfo, validAttribs, fhgfsAttr, event);
 
+   __FhgfsOpsRemoting_askPostOpStat(app, (NetMessage*)&requestMsg,
+      SETATTRMSG_COMPAT_FLAG_POSTOPSTAT, outCacheMeta);
+
    if (validAttribs & (SETATTR_CHANGE_USERID | SETATTR_CHANGE_GROUPID))
    {
       if(Config_getQuotaEnabled(cfg) )
@@ -496,6 +561,9 @@ FhgfsOpsErr FhgfsOpsRemoting_setAttr(App* app, const EntryInfo* entryInfo,
    setAttrResp = (SetAttrRespMsg*)rrArgs.outRespMsg;
    retVal = (FhgfsOpsErr)SetAttrRespMsg_getValue(setAttrResp);
 
+   __FhgfsOpsRemoting_takePostOpStat(&setAttrResp->postOpIntMsg.cacheMeta,
+      &setAttrResp->postOpIntMsg.statData, outCacheMeta, outPostOpStat);
+
    if(unlikely(retVal != FhgfsOpsErr_SUCCESS) )
    { // error on server
       int logLevel = (retVal == FhgfsOpsErr_PATHNOTEXISTS) ? Log_DEBUG : Log_NOTICE;
@@ -515,9 +583,11 @@ cleanup_request:
 /**
  * @param outEntryInfo attribs set only in case of success (and must then be kfreed by the
  * caller)
+ * @param outCacheMeta the parent directory's post-op stat data, see FhgfsOpsRemoting_setAttr()
  */
 FhgfsOpsErr FhgfsOpsRemoting_mkdir(App* app, const EntryInfo* parentInfo,
-   struct CreateInfo* createInfo, EntryInfo* outEntryInfo)
+   struct CreateInfo* createInfo, EntryInfo* outEntryInfo, CacheObjectMetadata* outCacheMeta,
+   fhgfs_stat* outPostOpStat)
 {
    Logger* log = App_getLogger(app);
    const char* logContext = "Remoting (mkdir)";
@@ -537,6 +607,9 @@ FhgfsOpsErr FhgfsOpsRemoting_mkdir(App* app, const EntryInfo* parentInfo,
    // prepare request
    MkDirMsg_initFromEntryInfo(&requestMsg, parentInfo, createInfo);
 
+   __FhgfsOpsRemoting_askPostOpStat(app, (NetMessage*)&requestMsg,
+      MKDIRMSG_COMPAT_FLAG_POSTOPSTAT, outCacheMeta);
+
    RequestResponseArgs_prepare(&rrArgs, NULL, (NetMessage*)&requestMsg, NETMSGTYPE_MkDirResp);
 
    // communicate
@@ -551,6 +624,9 @@ FhgfsOpsErr FhgfsOpsRemoting_mkdir(App* app, const EntryInfo* parentInfo,
    // handle result
    mkResp = (MkDirRespMsg*)rrArgs.outRespMsg;
    retVal = (FhgfsOpsErr)MkDirRespMsg_getResult(mkResp);
+
+   __FhgfsOpsRemoting_takePostOpStat(&mkResp->cacheMeta, &mkResp->statData,
+      outCacheMeta, outPostOpStat);
 
    if(retVal == FhgfsOpsErr_SUCCESS)
    { // success
@@ -576,8 +652,12 @@ cleanup_request:
    return retVal;
 }
 
+/**
+ * @param outCacheMeta the parent directory's post-op stat data, see FhgfsOpsRemoting_setAttr()
+ */
 FhgfsOpsErr FhgfsOpsRemoting_rmdir(App* app, const EntryInfo* parentInfo, const char* entryName,
-   const struct FileEvent* event)
+   const struct FileEvent* event, CacheObjectMetadata* outCacheMeta,
+   fhgfs_stat* outPostOpStat)
 {
    Logger* log = App_getLogger(app);
    const char* logContext = "Remoting (rmdir)";
@@ -597,6 +677,9 @@ FhgfsOpsErr FhgfsOpsRemoting_rmdir(App* app, const EntryInfo* parentInfo, const 
    // prepare request
    RmDirMsg_initFromEntryInfo(&requestMsg, parentInfo, entryName, event);
 
+   __FhgfsOpsRemoting_askPostOpStat(app, (NetMessage*)&requestMsg,
+      RMDIRMSG_COMPAT_FLAG_POSTOPSTAT, outCacheMeta);
+
    RequestResponseArgs_prepare(&rrArgs, NULL, (NetMessage*)&requestMsg, NETMSGTYPE_RmDirResp);
 
    // communicate
@@ -611,6 +694,9 @@ FhgfsOpsErr FhgfsOpsRemoting_rmdir(App* app, const EntryInfo* parentInfo, const 
    // handle result
    rmResp = (RmDirRespMsg*)rrArgs.outRespMsg;
    retVal = (FhgfsOpsErr)RmDirRespMsg_getValue(rmResp);
+
+   __FhgfsOpsRemoting_takePostOpStat(&rmResp->postOpIntMsg.cacheMeta,
+      &rmResp->postOpIntMsg.statData, outCacheMeta, outPostOpStat);
 
    if(retVal != FhgfsOpsErr_SUCCESS)
    {
@@ -634,11 +720,14 @@ cleanup_request:
 /**
  * @param outEntryInfo attribs allocated/set only in case of success (and must then be kfreed by the
  * caller); may be NULL.
+ * @param outCacheMeta the parent directory's post-op stat data, see FhgfsOpsRemoting_setAttr()
  */
 FhgfsOpsErr FhgfsOpsRemoting_mkfile(App* app, const EntryInfo* parentInfo,
-   struct CreateInfo* createInfo, EntryInfo* outEntryInfo)
+   struct CreateInfo* createInfo, EntryInfo* outEntryInfo, CacheObjectMetadata* outCacheMeta,
+   fhgfs_stat* outPostOpStat)
 {
-   return FhgfsOpsRemoting_mkfileWithStripeHints(app, parentInfo, createInfo, 0, 0, outEntryInfo);
+   return FhgfsOpsRemoting_mkfileWithStripeHints(app, parentInfo, createInfo, 0, 0, outEntryInfo,
+      outCacheMeta, outPostOpStat);
 }
 
 /**
@@ -646,9 +735,11 @@ FhgfsOpsErr FhgfsOpsRemoting_mkfile(App* app, const EntryInfo* parentInfo,
  * @param chunksize 0 for directory default, must be 64K or multiple of 64K otherwise.
  * @param outEntryInfo attribs allocated/set only in case of success (and must then be kfreed by the
  * caller); may be NULL.
+ * @param outCacheMeta see FhgfsOpsRemoting_mkfile()
  */
 FhgfsOpsErr FhgfsOpsRemoting_mkfileWithStripeHints(App* app, const EntryInfo* parentInfo,
-   struct CreateInfo* createInfo, unsigned numtargets, unsigned chunksize, EntryInfo* outEntryInfo)
+   struct CreateInfo* createInfo, unsigned numtargets, unsigned chunksize, EntryInfo* outEntryInfo,
+   CacheObjectMetadata* outCacheMeta, fhgfs_stat* outPostOpStat)
 {
    Logger* log = App_getLogger(app);
    const char* logContext = "Remoting (mkfile)";
@@ -671,6 +762,9 @@ FhgfsOpsErr FhgfsOpsRemoting_mkfileWithStripeHints(App* app, const EntryInfo* pa
    if(numtargets || chunksize)
       MkFileMsg_setStripeHints(&requestMsg, numtargets, chunksize);
 
+   __FhgfsOpsRemoting_askPostOpStat(app, (NetMessage*)&requestMsg,
+      MKFILEMSG_COMPAT_FLAG_POSTOPSTAT, outCacheMeta);
+
    RequestResponseArgs_prepare(&rrArgs, NULL, (NetMessage*)&requestMsg, NETMSGTYPE_MkFileResp);
 
    // communicate
@@ -685,6 +779,9 @@ FhgfsOpsErr FhgfsOpsRemoting_mkfileWithStripeHints(App* app, const EntryInfo* pa
    // handle result
    mkResp = (MkFileRespMsg*)rrArgs.outRespMsg;
    retVal = (FhgfsOpsErr)MkFileRespMsg_getResult(mkResp);
+
+   __FhgfsOpsRemoting_takePostOpStat(&mkResp->cacheMeta, &mkResp->statData,
+      outCacheMeta, outPostOpStat);
 
    if(retVal == FhgfsOpsErr_SUCCESS)
    { // success
@@ -714,8 +811,12 @@ cleanup_request:
    return retVal;
 }
 
+/**
+ * @param outCacheMeta the parent directory's post-op stat data, see FhgfsOpsRemoting_setAttr()
+ */
 FhgfsOpsErr FhgfsOpsRemoting_unlinkfile(App* app, const EntryInfo* parentInfo,
-   const char* entryName, const struct FileEvent* event)
+   const char* entryName, const struct FileEvent* event, CacheObjectMetadata* outCacheMeta,
+   fhgfs_stat* outPostOpStat)
 {
    Logger* log = App_getLogger(app);
    const char* logContext = "Remoting (unlink file)";
@@ -735,6 +836,9 @@ FhgfsOpsErr FhgfsOpsRemoting_unlinkfile(App* app, const EntryInfo* parentInfo,
    // prepare request
    UnlinkFileMsg_initFromEntryInfo(&requestMsg, parentInfo, entryName, event);
 
+   __FhgfsOpsRemoting_askPostOpStat(app, (NetMessage*)&requestMsg,
+      UNLINKFILEMSG_COMPAT_FLAG_POSTOPSTAT, outCacheMeta);
+
    RequestResponseArgs_prepare(&rrArgs, NULL, (NetMessage*)&requestMsg, NETMSGTYPE_UnlinkFileResp);
 
    // communicate
@@ -749,6 +853,9 @@ FhgfsOpsErr FhgfsOpsRemoting_unlinkfile(App* app, const EntryInfo* parentInfo,
    // handle result
    unlinkResp = (UnlinkFileRespMsg*)rrArgs.outRespMsg;
    retVal = (FhgfsOpsErr)UnlinkFileRespMsg_getValue(unlinkResp);
+
+   __FhgfsOpsRemoting_takePostOpStat(&unlinkResp->postOpIntMsg.cacheMeta,
+      &unlinkResp->postOpIntMsg.statData, outCacheMeta, outPostOpStat);
 
    if(retVal != FhgfsOpsErr_SUCCESS)
    {
@@ -960,7 +1067,7 @@ FhgfsOpsErr FhgfsOpsRemoting_openfile(const EntryInfo* entryInfo, RemotingIOInfo
             StripePattern_virtualDestruct(pattern);
 
             // nevertheless, the file is open now on mds => close it
-            FhgfsOpsHelper_closefileWithAsyncRetry(entryInfo, ioInfo, NULL);
+            FhgfsOpsHelper_closefileWithAsyncRetry(entryInfo, ioInfo, NULL, NULL, NULL);
 
             kfree(ioInfo->fileHandleID);
 
@@ -992,9 +1099,10 @@ cleanup_request:
 }
 
 FhgfsOpsErr FhgfsOpsRemoting_closefile(const EntryInfo* entryInfo, RemotingIOInfo* ioInfo,
-   const struct FileEvent* event)
+   const struct FileEvent* event, CacheObjectMetadata* outCacheMeta, fhgfs_stat* outPostOpStat)
 {
-   return FhgfsOpsRemoting_closefileEx(entryInfo, ioInfo, true, event);
+   return FhgfsOpsRemoting_closefileEx(entryInfo, ioInfo, true, event, outCacheMeta,
+      outPostOpStat);
 }
 
 /**
@@ -1002,9 +1110,11 @@ FhgfsOpsErr FhgfsOpsRemoting_closefile(const EntryInfo* entryInfo, RemotingIOInf
  *
  * @param allowRetries usually true, only callers like InternodeSyncer might use false
  * here to make sure they don't block on communication retries too long.
+ * @param outCacheMeta the file's post-op stat data, see FhgfsOpsRemoting_setAttr()
  */
 FhgfsOpsErr FhgfsOpsRemoting_closefileEx(const EntryInfo* entryInfo, RemotingIOInfo* ioInfo,
-   bool allowRetries, const struct FileEvent* event)
+   bool allowRetries, const struct FileEvent* event, CacheObjectMetadata* outCacheMeta,
+   fhgfs_stat* outPostOpStat)
 {
    App* app = ioInfo->app;
    Config* cfg = App_getConfig(app);
@@ -1029,6 +1139,9 @@ FhgfsOpsErr FhgfsOpsRemoting_closefileEx(const EntryInfo* entryInfo, RemotingIOI
    // prepare request
    CloseFileMsg_initFromSession(&requestMsg, localNodeNumID, ioInfo->fileHandleID, entryInfo,
       maxUsedTargetIndex, event);
+
+   __FhgfsOpsRemoting_askPostOpStat(app, (NetMessage*)&requestMsg,
+      CLOSEFILEMSG_COMPAT_FLAG_POSTOPSTAT, outCacheMeta);
 
    if(Config_getTuneEarlyCloseResponse(cfg) ) // (note: linux doesn't return release() res to apps)
       NetMessage_addMsgHeaderFeatureFlag( (NetMessage*)&requestMsg,
@@ -1059,6 +1172,9 @@ FhgfsOpsErr FhgfsOpsRemoting_closefileEx(const EntryInfo* entryInfo, RemotingIOI
    // handle result
    closeResp = (CloseFileRespMsg*)rrArgs.outRespMsg;
    retVal = (FhgfsOpsErr)CloseFileRespMsg_getValue(closeResp);
+
+   __FhgfsOpsRemoting_takePostOpStat(&closeResp->postOpIntMsg.cacheMeta,
+      &closeResp->postOpIntMsg.statData, outCacheMeta, outPostOpStat);
 
    if(likely(retVal == FhgfsOpsErr_SUCCESS) )
    { // success
@@ -1887,9 +2003,15 @@ ssize_t FhgfsOpsRemoting_readfileVec(struct iov_iter* iter, size_t toBeRead, lof
 }
 
 
+/**
+ * @param outCacheMeta the source directory's post-op stat data, see FhgfsOpsRemoting_setAttr();
+ *    outToDirCacheMeta / outToDirPostOpStat the target directory's, if a different one
+ */
 FhgfsOpsErr FhgfsOpsRemoting_rename(App* app, const char* oldName, unsigned oldLen,
    DirEntryType entryType, const EntryInfo* fromDirInfo, const char* newName, unsigned newLen,
-   const EntryInfo* toDirInfo, const struct FileEvent* event)
+   const EntryInfo* toDirInfo, const struct FileEvent* event, CacheObjectMetadata* outCacheMeta,
+   fhgfs_stat* outPostOpStat, CacheObjectMetadata* outToDirCacheMeta,
+   fhgfs_stat* outToDirPostOpStat)
 {
    FhgfsOpsErr retVal;
 
@@ -1909,6 +2031,11 @@ FhgfsOpsErr FhgfsOpsRemoting_rename(App* app, const char* oldName, unsigned oldL
    RenameMsg_initFromEntryInfo(&requestMsg, oldName, oldLen, entryType, fromDirInfo, newName,
       newLen, toDirInfo, event);
 
+   __FhgfsOpsRemoting_askPostOpStat(app, (NetMessage*)&requestMsg,
+      RENAMEMSG_COMPAT_FLAG_POSTOPSTAT, outCacheMeta);
+   if (outCacheMeta)
+      *outToDirCacheMeta = *outCacheMeta;
+
    RequestResponseArgs_prepare(&rrArgs, NULL, (NetMessage*)&requestMsg, NETMSGTYPE_RenameResp);
 
    // communicate
@@ -1924,6 +2051,12 @@ FhgfsOpsErr FhgfsOpsRemoting_rename(App* app, const char* oldName, unsigned oldL
    renameResp = (RenameRespMsg*)rrArgs.outRespMsg;
    retVal = (FhgfsOpsErr)RenameRespMsg_getValue(renameResp);
 
+   __FhgfsOpsRemoting_takePostOpStat(&renameResp->cacheMeta, &renameResp->statData,
+      outCacheMeta, outPostOpStat);
+
+   __FhgfsOpsRemoting_takePostOpStat(&renameResp->toDirCacheMeta, &renameResp->toDirStatData,
+      outToDirCacheMeta, outToDirPostOpStat);
+
    // clean-up
    RequestResponseArgs_freeRespBuffers(&rrArgs, app);
 
@@ -1931,8 +2064,11 @@ cleanup_request:
    return retVal;
 }
 
+/**
+ * @param outCacheMeta the file's post-op stat data, see FhgfsOpsRemoting_setAttr()
+ */
 FhgfsOpsErr FhgfsOpsRemoting_truncfile(App* app, const EntryInfo* entryInfo, loff_t size,
-   const struct FileEvent* event)
+   const struct FileEvent* event, CacheObjectMetadata* outCacheMeta, fhgfs_stat* outPostOpStat)
 {
    Logger* log = App_getLogger(app);
    Config* cfg = App_getConfig(app);
@@ -1956,6 +2092,9 @@ FhgfsOpsErr FhgfsOpsRemoting_truncfile(App* app, const EntryInfo* entryInfo, lof
    if(Config_getQuotaEnabled(cfg) )
       NetMessage_addMsgHeaderFeatureFlag((NetMessage*)&requestMsg, TRUNCFILEMSG_FLAG_USE_QUOTA);
 
+   __FhgfsOpsRemoting_askPostOpStat(app, (NetMessage*)&requestMsg,
+      TRUNCFILEMSG_COMPAT_FLAG_POSTOPSTAT, outCacheMeta);
+
    RequestResponseArgs_prepare(&rrArgs, NULL, (NetMessage*)&requestMsg, NETMSGTYPE_TruncFileResp);
 
    // communicate
@@ -1970,6 +2109,9 @@ FhgfsOpsErr FhgfsOpsRemoting_truncfile(App* app, const EntryInfo* entryInfo, lof
    // handle result
    truncResp = (TruncFileRespMsg*)rrArgs.outRespMsg;
    retVal = (FhgfsOpsErr)TruncFileRespMsg_getValue(truncResp);
+
+   __FhgfsOpsRemoting_takePostOpStat(&truncResp->postOpIntMsg.cacheMeta,
+      &truncResp->postOpIntMsg.statData, outCacheMeta, outPostOpStat);
 
    if(unlikely(retVal != FhgfsOpsErr_SUCCESS && retVal != FhgfsOpsErr_TOOBIG) )
    { // error on server
@@ -2163,9 +2305,10 @@ fail_state:
  * @param size Size of puffer pointed to by @outValue
  * @param outSize size of the extended attribute list. May be larger than buffer, in that case not
  *                the whole list is read.
+ * @param outCacheId may be NULL if the caller is not interested 
  */
 FhgfsOpsErr FhgfsOpsRemoting_listXAttr(App* app, const EntryInfo* entryInfo, char* outValue,
-      size_t size, ssize_t* outSize)
+      size_t size, ssize_t* outSize, CacheId* outCacheId)
 {
    ListXAttrMsg requestMsg;
    FhgfsOpsErr requestRes;
@@ -2183,6 +2326,9 @@ FhgfsOpsErr FhgfsOpsRemoting_listXAttr(App* app, const EntryInfo* entryInfo, cha
    int xAttrListSize;
    int listXAttrReturnCode;
 
+   if (outCacheId)
+      *outCacheId = CACHE_ID_NONE;
+
    // prepare request msg
    ListXAttrMsg_initFromEntryInfoAndSize(&requestMsg, entryInfo, size);
 
@@ -2199,6 +2345,9 @@ FhgfsOpsErr FhgfsOpsRemoting_listXAttr(App* app, const EntryInfo* entryInfo, cha
 
    // handle result
    listXAttrResp = (ListXAttrRespMsg*)rrArgs.outRespMsg;
+
+   if (outCacheId)
+      *outCacheId = listXAttrResp->cacheId;
 
    listXAttrReturnCode = ListXAttrRespMsg_getReturnCode(listXAttrResp);
    xAttrList = ListXAttrRespMsg_getValueBuf(listXAttrResp);
@@ -2234,8 +2383,11 @@ cleanup_request:
    return requestRes;
 }
 
-extern FhgfsOpsErr FhgfsOpsRemoting_removeXAttr(App* app, const EntryInfo* entryInfo,
-      const char* name)
+/**
+ * @param outCacheMeta the entry's post-op stat data, see FhgfsOpsRemoting_setAttr()
+ */
+FhgfsOpsErr FhgfsOpsRemoting_removeXAttr(App* app, const EntryInfo* entryInfo,
+      const char* name, CacheObjectMetadata* outCacheMeta, fhgfs_stat* outPostOpStat)
 {
    RemoveXAttrMsg requestMsg;
    FhgfsOpsErr requestRes;
@@ -2253,6 +2405,9 @@ extern FhgfsOpsErr FhgfsOpsRemoting_removeXAttr(App* app, const EntryInfo* entry
    // prepqre request msg
    RemoveXAttrMsg_initFromEntryInfoAndName(&requestMsg, entryInfo, name);
 
+   __FhgfsOpsRemoting_askPostOpStat(app, &requestMsg.netMessage,
+      REMOVEXATTRMSG_COMPAT_FLAG_POSTOPSTAT, outCacheMeta);
+
    RequestResponseArgs_prepare(&rrArgs, NULL, &requestMsg.netMessage, NETMSGTYPE_RemoveXAttrResp);
 
    // connect & communicate
@@ -2269,6 +2424,9 @@ extern FhgfsOpsErr FhgfsOpsRemoting_removeXAttr(App* app, const EntryInfo* entry
 
    requestRes = RemoveXAttrRespMsg_getValue(removeXAttrResp);
 
+   __FhgfsOpsRemoting_takePostOpStat(&removeXAttrResp->postOpIntMsg.cacheMeta,
+      &removeXAttrResp->postOpIntMsg.statData, outCacheMeta, outPostOpStat);
+
    // clean up
    RequestResponseArgs_freeRespBuffers(&rrArgs, app);
 
@@ -2282,8 +2440,12 @@ cleanup_request:
  * @param size Size of buffer.
  * @param flags Flags files as documented for setxattr syscall (XATTR_CREATE, XATTR_REPLACE).
  */
-extern FhgfsOpsErr FhgfsOpsRemoting_setXAttr(App* app, const EntryInfo* entryInfo, const char* name,
-      const char* value, const size_t size, int flags)
+/**
+ * @param outCacheMeta the entry's post-op stat data, see FhgfsOpsRemoting_setAttr()
+ */
+FhgfsOpsErr FhgfsOpsRemoting_setXAttr(App* app, const EntryInfo* entryInfo, const char* name,
+      const char* value, const size_t size, int flags, CacheObjectMetadata* outCacheMeta,
+      fhgfs_stat* outPostOpStat)
 {
    SetXAttrMsg requestMsg;
    FhgfsOpsErr requestRes;
@@ -2308,6 +2470,9 @@ extern FhgfsOpsErr FhgfsOpsRemoting_setXAttr(App* app, const EntryInfo* entryInf
    // prepare request msg
    SetXAttrMsg_initFromEntryInfoNameValueAndSize(&requestMsg, entryInfo, name, value, size, flags);
 
+   __FhgfsOpsRemoting_askPostOpStat(app, &requestMsg.netMessage,
+      SETXATTRMSG_COMPAT_FLAG_POSTOPSTAT, outCacheMeta);
+
    RequestResponseArgs_prepare(&rrArgs, NULL, &requestMsg.netMessage, NETMSGTYPE_SetXAttrResp);
 
    // connect & communicate
@@ -2324,6 +2489,9 @@ extern FhgfsOpsErr FhgfsOpsRemoting_setXAttr(App* app, const EntryInfo* entryInf
 
    requestRes = SetXAttrRespMsg_getValue(setXAttrResp);
 
+   __FhgfsOpsRemoting_takePostOpStat(&setXAttrResp->postOpIntMsg.cacheMeta,
+      &setXAttrResp->postOpIntMsg.statData, outCacheMeta, outPostOpStat);
+
    // clean up
    RequestResponseArgs_freeRespBuffers(&rrArgs, app);
 
@@ -2338,9 +2506,10 @@ cleanup_request:
  * @param size size of buffer pointed to by @outValue.
  * @param outSize size of the extended attribute value (may be larger than buffer, in that case not
  *                everything is read).
+ * @param outCacheId may be NULL if the caller is not interested (default)
  */
-extern FhgfsOpsErr FhgfsOpsRemoting_getXAttr(App* app, const EntryInfo* entryInfo, const char* name,
-      void* outValue, size_t size, ssize_t* outSize)
+FhgfsOpsErr FhgfsOpsRemoting_getXAttr(App* app, const EntryInfo* entryInfo, const char* name,
+      void* outValue, size_t size, ssize_t* outSize, CacheId* outCacheId)
 {
    GetXAttrMsg requestMsg;
    FhgfsOpsErr requestRes;
@@ -2358,6 +2527,9 @@ extern FhgfsOpsErr FhgfsOpsRemoting_getXAttr(App* app, const EntryInfo* entryInf
    int xAttrSize;
    int getXAttrReturnCode;
 
+   if (outCacheId)
+      *outCacheId = CACHE_ID_NONE;
+
    // prepare request msg
    GetXAttrMsg_initFromEntryInfoNameAndSize(&requestMsg, entryInfo, name, size);
 
@@ -2374,6 +2546,9 @@ extern FhgfsOpsErr FhgfsOpsRemoting_getXAttr(App* app, const EntryInfo* entryInf
 
    // handle result
    getXAttrResp = (GetXAttrRespMsg*)rrArgs.outRespMsg;
+
+   if (outCacheId)
+      *outCacheId = getXAttrResp->cacheId;
 
    getXAttrReturnCode = GetXAttrRespMsg_getReturnCode(getXAttrResp);
    xAttrBuf = GetXAttrRespMsg_getValueBuf(getXAttrResp);
@@ -2416,9 +2591,13 @@ cleanup_request:
  * kfreed by the caller).
  * @return success if we got the basic outInfo::outEntryInfo; this means either file existed
  * and O_EXCL wasn't specified or file didn't exist and was created.
+ * @param outInodeCacheId may be NULL if the caller is not interested (default)
+ * @param outDentryCacheId may be NULL if the caller is not interested (default)
  */
 FhgfsOpsErr FhgfsOpsRemoting_lookupIntent(App* app,
-   const LookupIntentInfoIn* inInfo, LookupIntentInfoOut* outInfo)
+   const LookupIntentInfoIn* inInfo, LookupIntentInfoOut* outInfo,
+   CacheId* outInodeCacheId, CacheId* outDentryCacheId,
+   uint64_t* outDentryInvalVersion)
 {
    Config* cfg = App_getConfig(app);
 
@@ -2437,6 +2616,15 @@ FhgfsOpsErr FhgfsOpsRemoting_lookupIntent(App* app,
    RequestResponseArgs rrArgs;
    FhgfsOpsErr requestRes;
    LookupIntentRespMsg* lookupResp;
+
+   if (outInodeCacheId)
+      *outInodeCacheId = CACHE_ID_NONE;
+   if (outDentryCacheId)
+      *outDentryCacheId = CACHE_ID_NONE;
+   if (outDentryInvalVersion)
+      *outDentryInvalVersion = 0;
+   if (outInfo->fhgfsStat)
+      outInfo->fhgfsStat->sessionEpoch = BeeCacheSession_currentEpoch();
 
    // prepare request
    if (inInfo->entryInfoPtr)
@@ -2460,6 +2648,9 @@ FhgfsOpsErr FhgfsOpsRemoting_lookupIntent(App* app,
 
       if(inInfo->isExclusiveCreate)
          LookupIntentMsg_addIntentCreateExclusive(&requestMsg);
+
+      __FhgfsOpsRemoting_askPostOpStat(app, (NetMessage*)&requestMsg,
+         LOOKUPINTENTMSG_COMPATFLAG_PARENTPOSTOPSTAT, outInfo->parentCacheMeta);
    }
 
    if(openInfo)
@@ -2486,6 +2677,13 @@ FhgfsOpsErr FhgfsOpsRemoting_lookupIntent(App* app,
    // handle result
 
    lookupResp = (LookupIntentRespMsg*)rrArgs.outRespMsg;
+
+   if (outInodeCacheId)
+      *outInodeCacheId = lookupResp->inodeCacheId;
+   if (outDentryCacheId)
+      *outDentryCacheId = lookupResp->dentryCacheId;
+   if (outDentryInvalVersion)
+      *outDentryInvalVersion = lookupResp->dentryInvalVersion;
 
    LookupIntentInfoOut_initFromRespMsg(outInfo, lookupResp);
 
@@ -2559,9 +2757,13 @@ static int64_t __FhgfsOpsRemoting_getChunkOffset(int64_t pos, unsigned chunkSize
    return (stripeSetStartDivNumNodes + posModChunkSize);
 }
 
+/**
+ * @param outCacheMeta the target directory's post-op stat data, see FhgfsOpsRemoting_setAttr()
+ */
 FhgfsOpsErr FhgfsOpsRemoting_hardlink(App* app, const char* fromName, unsigned fromLen,
    const EntryInfo* fromInfo, const EntryInfo* fromDirInfo, const char* toName, unsigned toLen,
-   const EntryInfo* toDirInfo, const struct FileEvent* event)
+   const EntryInfo* toDirInfo, const struct FileEvent* event, CacheObjectMetadata* outCacheMeta,
+   fhgfs_stat* outPostOpStat)
 {
    Logger* log = App_getLogger(app);
 
@@ -2583,6 +2785,9 @@ FhgfsOpsErr FhgfsOpsRemoting_hardlink(App* app, const char* fromName, unsigned f
    HardlinkMsg_initFromEntryInfo(&requestMsg, fromDirInfo, fromName, fromLen, fromInfo, toDirInfo,
       toName, toLen, event);
 
+   __FhgfsOpsRemoting_askPostOpStat(app, (NetMessage*)&requestMsg,
+      HARDLINKMSG_COMPAT_FLAG_POSTOPSTAT, outCacheMeta);
+
    RequestResponseArgs_prepare(&rrArgs, NULL, (NetMessage*)&requestMsg, NETMSGTYPE_HardlinkResp);
 
    // communicate
@@ -2597,6 +2802,9 @@ FhgfsOpsErr FhgfsOpsRemoting_hardlink(App* app, const char* fromName, unsigned f
    // handle result
    hardlinkResp = (HardlinkRespMsg*)rrArgs.outRespMsg;
    retVal = (FhgfsOpsErr)HardlinkRespMsg_getValue(hardlinkResp);
+
+   __FhgfsOpsRemoting_takePostOpStat(&hardlinkResp->postOpIntMsg.cacheMeta,
+      &hardlinkResp->postOpIntMsg.statData, outCacheMeta, outPostOpStat);
 
    if(retVal == FhgfsOpsErr_SUCCESS)
    {
@@ -2625,7 +2833,8 @@ cleanup_request:
 /**
  * Refresh the entry (meta-data update)
  */
-FhgfsOpsErr FhgfsOpsRemoting_refreshEntry(App* app, const EntryInfo* entryInfo)
+FhgfsOpsErr FhgfsOpsRemoting_refreshEntry(App* app, const EntryInfo* entryInfo,
+   CacheId* outCacheId)
 {
    Logger* log = App_getLogger(app);
    const char* logContext = "Remoting (refresh Entry)";
@@ -2641,6 +2850,9 @@ FhgfsOpsErr FhgfsOpsRemoting_refreshEntry(App* app, const EntryInfo* entryInfo)
    FhgfsOpsErr requestRes;
    RefreshEntryInfoRespMsg* refreshResp;
    FhgfsOpsErr retVal;
+
+   if (outCacheId)
+      *outCacheId = CACHE_ID_NONE;
 
    // prepare request
    RefreshEntryInfoMsg_initFromEntryInfo(&requestMsg, entryInfo );
@@ -2660,6 +2872,9 @@ FhgfsOpsErr FhgfsOpsRemoting_refreshEntry(App* app, const EntryInfo* entryInfo)
    // handle result
    refreshResp = (RefreshEntryInfoRespMsg*)rrArgs.outRespMsg;
    retVal = (FhgfsOpsErr)RefreshEntryInfoRespMsg_getResult(refreshResp);
+
+   if (outCacheId)
+      *outCacheId = refreshResp->cacheId;
 
    if(retVal != FhgfsOpsErr_SUCCESS)
    {
@@ -2829,7 +3044,7 @@ cleanup_request:
  * return value, success or failure.
  */
 FhgfsOpsErr FhgfsOpsRemoting_GetEntryInfo(App* app, const EntryInfo* entryInfo,
-   GetEntryInfoResult* outResult)
+   GetEntryInfoResult* outResult, CacheId* outCacheId)
 {
    struct GetEntryInfoMsg requestMsg;
    RequestResponseNode rrNode = {
@@ -2842,6 +3057,9 @@ FhgfsOpsErr FhgfsOpsRemoting_GetEntryInfo(App* app, const EntryInfo* entryInfo,
    FhgfsOpsErr requestRes;
    GetEntryInfoRespMsg* getResp;
 
+   if (outCacheId)
+      *outCacheId = CACHE_ID_NONE;
+
    GetEntryInfoMsg_initFromEntryInfo(&requestMsg, entryInfo);
 
    RequestResponseArgs_prepare(&rrArgs, NULL, &requestMsg.netMessage,
@@ -2853,6 +3071,9 @@ FhgfsOpsErr FhgfsOpsRemoting_GetEntryInfo(App* app, const EntryInfo* entryInfo,
       return requestRes;
 
    getResp = (GetEntryInfoRespMsg*)rrArgs.outRespMsg;
+
+   if (outCacheId)
+      *outCacheId = getResp->cacheId;
 
    /* Deep-copy all response data into caller's result struct */
    if (!GetEntryInfoResult_initFromRespMsg(outResult, getResp))
@@ -2875,44 +3096,44 @@ cleanup_request:
    return requestRes;
 }
 
-FhgfsOpsErr FhgfsOpsRemoting_readInvalidations(App* app, NumNodeID metaID, uint32_t readPos,
-   bool resync, ReadInvalidationsData* outData)
+FhgfsOpsErr FhgfsOpsRemoting_readChannel(App* app, NumNodeID metaID, uint64_t sessionId,
+   uint32_t channelId, uint32_t readPos, uint32_t readSize, bool resync, BeeChannel* chan,
+   ReadChannelData* outData)
 {
-   //TODO check if we can use MessagingTk_requestResponseSock
-   struct ReadInvalidationsMsg requestMsg;
+   Logger* log = App_getLogger(app);
+   RequestResponseArgs rrArgs;
+   struct ReadChannelRespMsg* getResp;
+   struct ReadChannelMsg requestMsg;
    RequestResponseNode rrNode = {
       .peer = RRPeer_target(metaID),
       .nodeStore = app->metaNodes,
       .targetStates = app->metaStateStore,
       .mirrorBuddies = app->metaBuddyGroupMapper
    };
-   RequestResponseArgs rrArgs;
-   Logger* log = App_getLogger(app);
-   struct ReadInvalidationsRespMsg* getResp;
    FhgfsOpsErr err = FhgfsOpsErr_SUCCESS;
-   enum { INODEINVAL_RECV_TIMEOUT_MS = 3000 };  //timeout for receiving response from meta
 
    Logger_logFormatted(log, Log_DEBUG, __func__,
         "readPos=%u resync=%d", readPos, (int) resync);
 
-   ReadInvalidationsMsg_initFromReadPos(&requestMsg, readPos, resync);
+   ReadChannelMsg_init(&requestMsg, sessionId, channelId, readPos, readSize, resync);
 
    RequestResponseArgs_prepare(&rrArgs, NULL, &requestMsg.netMessage,
-         NETMSGTYPE_ReadInvalidationsResp);
+         NETMSGTYPE_ReadChannelResp);
 
-   rrArgs.recvTimeoutMS = INODEINVAL_RECV_TIMEOUT_MS;
+   rrArgs.recvTimeoutMS = 3000;
    rrArgs.numRetries = 1; // no retries, can lead to invalidReadPos error
    rrArgs.respBufType = MessagingTkBufType_BufStore;
 
    if (outData)
    {
       outData->errorFlags = 0;
-      outData->numUpdates = 0;
-      outData->outReadPos = readPos; // safe default on error
+      outData->readPos = readPos; // safe default on error
+      outData->bytesRead = 0;
    }
 
    // communicate
    // we keep retries bounded one retry, avoids stalling shutdown for extended periods
+   //TODO check if we can use MessagingTk_requestResponseSock
    err = __MessagingTk_requestResponseNodeRetry(app, &rrNode, &rrArgs);
 
    if (err != FhgfsOpsErr_SUCCESS)
@@ -2920,23 +3141,61 @@ FhgfsOpsErr FhgfsOpsRemoting_readInvalidations(App* app, NumNodeID metaID, uint3
       return err;
    }
 
-   getResp = (struct ReadInvalidationsRespMsg*) rrArgs.outRespMsg;
+   getResp = (struct ReadChannelRespMsg*) rrArgs.outRespMsg;
 
-   if (getResp->numUpdates > READINVALIDATIONS_MAX_IDS)
+   outData->errorFlags = getResp->errorFlags;
+   outData->readPos = getResp->readPos;
+   outData->bytesRead = getResp->recvBufSize;
+
+   // hands the payload straight to the channel: no intermediate buffer, and the response
+   // buffer is still alive here
+   // not acknowledging leaves readPos where it was, so meta resends what we could not take
+   if (getResp->recvBufSize
+       && ! BeeChannel_trywrite(chan, getResp->recvBuf, getResp->recvBufSize) )
    {
       Logger_logFormatted(log, Log_WARNING, __func__,
-           "Received too many invalidations (%u > %u). Discarding response message.",
-           getResp->numUpdates, (uint32_t) READINVALIDATIONS_MAX_IDS);
+           "Channel cannot take %u bytes. Discarding response.", getResp->recvBufSize);
 
       err = FhgfsOpsErr_INTERNAL;
    }
-   else
-   {
-      outData->errorFlags = getResp->errorFlags;
-      outData->numUpdates = getResp->numUpdates;
-      outData->outReadPos = getResp->readPos;
-      memcpy(outData->inodeIds, getResp->inodeIds, getResp->numUpdates * sizeof(*outData->inodeIds));
-   }
+
+   RequestResponseArgs_freeRespBuffers(&rrArgs, app);
+
+   return err;
+}
+
+FhgfsOpsErr FhgfsOpsRemoting_writeChannel(App* app, NumNodeID metaID, uint64_t sessionId,
+   uint32_t channelId, const void* buffer, unsigned sizeBytes, uint64_t* outWindowLen)
+{
+   struct WriteChannelMsg requestMsg;
+   RequestResponseNode rrNode = {
+      .peer = RRPeer_target(metaID),
+      .nodeStore = app->metaNodes,
+      .targetStates = app->metaStateStore,
+      .mirrorBuddies = app->metaBuddyGroupMapper
+   };
+   RequestResponseArgs rrArgs;
+   struct WriteChannelRespMsg* getResp;
+   FhgfsOpsErr err;
+   enum { WRITECHANNEL_RECV_TIMEOUT_MS = 3000 };
+
+   WriteChannelMsg_init(&requestMsg, sessionId, channelId, buffer, sizeBytes);
+
+   RequestResponseArgs_prepare(&rrArgs, NULL, &requestMsg.netMessage,
+         NETMSGTYPE_WriteChannelResp);
+
+   rrArgs.recvTimeoutMS = WRITECHANNEL_RECV_TIMEOUT_MS;
+   rrArgs.numRetries = 1;
+   rrArgs.respBufType = MessagingTkBufType_BufStore;
+
+   err = __MessagingTk_requestResponseNodeRetry(app, &rrNode, &rrArgs);
+
+   if (err != FhgfsOpsErr_SUCCESS)
+      return err;
+
+   getResp = (struct WriteChannelRespMsg*) rrArgs.outRespMsg;
+   err = (FhgfsOpsErr) getResp->result;
+   *outWindowLen = getResp->windowLen;
 
    RequestResponseArgs_freeRespBuffers(&rrArgs, app);
 

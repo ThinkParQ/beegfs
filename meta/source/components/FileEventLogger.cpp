@@ -166,7 +166,7 @@ bool SocketState::init(StringZ address)
       LOG(EVENTLOGGER, ERR,
             (std::string("Invalid FileEventLogger address: '")
             + std::string(address.c_str())
-            + "FileEventLogger supports only unix addresses (starting with 'unix:')"));
+            + "'. FileEventLogger supports only unix addresses (starting with 'unix:')"));
       return false;
    }
 

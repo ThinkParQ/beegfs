@@ -1,5 +1,6 @@
 #include <program/Program.h>
 #include <common/toolkit/MetaStorageTk.h>
+#include <components/InvalWatch.h>
 #include <net/msghelpers/MsgHelperUnlink.h>
 #include "UnlinkLocalFileInodeMsgEx.h"
 
@@ -54,12 +55,18 @@ std::unique_ptr<MirroredMessageResponseState> UnlinkLocalFileInodeMsgEx::execute
    resp.setResult(unlinkInodeRes);
    resp.setPreUnlinkHardlinkCount(outLinkCount);
 
+   // nlink changed; the sender owns the unlinked name's directory, not this inode. INUSE: the last
+   // link of an open file is gone, the count still dropped.
+   if (!isSecondary
+         && (unlinkInodeRes == FhgfsOpsErr_SUCCESS || unlinkInodeRes == FhgfsOpsErr_INUSE))
+      invalidate_target_by_entryid(entryInfo.getEntryID());
+
    if ((unlinkInodeRes == FhgfsOpsErr_SUCCESS) && unlinkedInode && !isSecondary)
    {
       MsgHelperUnlink::unlinkChunkFiles(unlinkedInode.release(), getMsgHeaderUserID());
    }
 
-   return boost::make_unique<ResponseState>(std::move(resp));
+   return std::make_unique<ResponseState>(std::move(resp));
 }
 
 void UnlinkLocalFileInodeMsgEx::forwardToSecondary(ResponseContext& ctx)

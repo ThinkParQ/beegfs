@@ -24,12 +24,6 @@ class StoragePoolStore
          const std::string& poolDescription, const UInt16Set* targets = NULL,
          const UInt16Set* buddyGroups = NULL);
 
-      FhgfsOpsErr moveTarget(StoragePoolId fromPoolId, StoragePoolId toPoolId, uint16_t targetId);
-      FhgfsOpsErr moveBuddyGroup(StoragePoolId fromPoolId, StoragePoolId toPoolId,
-         uint16_t buddyGroupId);
-
-      FhgfsOpsErr setPoolDescription(StoragePoolId poolId, const std::string& newDescription);
-
       virtual FhgfsOpsErr addTarget(uint16_t targetId, NumNodeID nodeId,
          StoragePoolId poolId = DEFAULT_POOL_ID, bool ignoreExisting = false);
       virtual StoragePoolId removeTarget(uint16_t targetId);
@@ -43,7 +37,6 @@ class StoragePoolStore
       StoragePoolPtr getPool(uint16_t targetId) const;
       StoragePoolPtr getPoolUnlocked(StoragePoolId id) const;
       StoragePoolPtrVec getPoolsAsVec() const;
-      bool poolExists(StoragePoolId id) const;
 
       size_t getSize() const;
 

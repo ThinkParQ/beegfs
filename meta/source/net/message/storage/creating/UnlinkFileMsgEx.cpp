@@ -1,6 +1,8 @@
 #include <common/net/message/storage/creating/UnlinkLocalFileInodeMsg.h>
 #include <common/net/message/storage/creating/UnlinkLocalFileInodeRespMsg.h>
 #include <components/FileEventLogger.h>
+#include <components/InvalWatch.h>
+#include <net/msghelpers/MsgHelperStat.h>
 #include <net/msghelpers/MsgHelperUnlink.h>
 #include <program/Program.h>
 #include "UnlinkFileMsgEx.h"
@@ -77,13 +79,13 @@ std::unique_ptr<MirroredMessageResponseState> UnlinkFileMsgEx::executeLocally(
       getParentInfo()->getIsBuddyMirrored(), true);
 
    if (!dir)
-      return boost::make_unique<ResponseState>(FhgfsOpsErr_PATHNOTEXISTS);
+      return std::make_unique<ResponseState>(FhgfsOpsErr_PATHNOTEXISTS);
 
    DirEntry dentryToRemove(getDelFileName());
    if (!dir->getFileDentry(getDelFileName(), dentryToRemove))
    {
       metaStore->releaseDir(dir->getID());
-      return boost::make_unique<ResponseState>(FhgfsOpsErr_PATHNOTEXISTS);
+      return std::make_unique<ResponseState>(FhgfsOpsErr_PATHNOTEXISTS);
    }
 
    // On meta-mirrored setup, ensure the dentry we just loaded i.e. 'dentryToRemove' has the same entryID as 'fileInfo'.
@@ -98,7 +100,7 @@ std::unique_ptr<MirroredMessageResponseState> UnlinkFileMsgEx::executeLocally(
    if (isMirrored() && (dentryToRemove.getEntryID() != this->fileInfo.getEntryID()))
    {
       metaStore->releaseDir(dir->getID());
-      return boost::make_unique<ResponseState>(FhgfsOpsErr_PATHNOTEXISTS);
+      return std::make_unique<ResponseState>(FhgfsOpsErr_PATHNOTEXISTS);
    }
 
    // re-fetch entryInfo
@@ -124,7 +126,7 @@ std::unique_ptr<MirroredMessageResponseState> UnlinkFileMsgEx::executeLocally(
       unlinkRes = dir->unlinkDirEntry(getDelFileName(), &dentryToRemove, DirEntry_UNLINK_FILENAME);
       metaStore->releaseDir(dir->getID());
       if (unlinkRes != FhgfsOpsErr_SUCCESS)
-         return boost::make_unique<ResponseState>(unlinkRes);
+         return std::make_unique<ResponseState>(unlinkRes);
 
       // Step 2: Remove file's inode (remote operation)
       if (!isSecondary)
@@ -183,11 +185,25 @@ std::unique_ptr<MirroredMessageResponseState> UnlinkFileMsgEx::executeLocally(
          }
       }
 
-      return boost::make_unique<ResponseState>(unlinkRes);
+      if (!isSecondary && unlinkRes == FhgfsOpsErr_SUCCESS)
+         invalidate_dentry_by_parent_entryid(getParentInfo()->getEntryID(), getDelFileName());
+
+      auto response = std::make_unique<ResponseState>(unlinkRes);
+      CacheObjectMetadata cacheMeta;
+      StatData statData;
+
+      // the parent's post-op attributes so the client doesn't refetch it
+      if (!isSecondary && unlinkRes == FhgfsOpsErr_SUCCESS
+            && isMsgHeaderCompatFeatureFlagSet(UNLINKFILEMSG_COMPAT_FLAG_POSTOPSTAT)
+            && MsgHelperStat::postOpStat(ctx, getParentInfo(), getMsgHeaderUserID(), cacheMeta,
+               statData) )
+         response->setPostOpStat(cacheMeta, statData);
+
+      return response;
    }
 
    // Should never reach this point but added to please the compiler
-   return boost::make_unique<ResponseState>(FhgfsOpsErr_SUCCESS);
+   return std::make_unique<ResponseState>(FhgfsOpsErr_SUCCESS);
 }
 
 std::unique_ptr<UnlinkFileMsgEx::ResponseState> UnlinkFileMsgEx::executePrimary(
@@ -225,6 +241,9 @@ std::unique_ptr<UnlinkFileMsgEx::ResponseState> UnlinkFileMsgEx::executePrimary(
             getMsgHeaderUserID(), "", remainingLinks, false);
          logEvent(app->getFileEventLogger(), *getFileEvent(), eventCtx);
       }
+
+      if (unlinkMetaRes == FhgfsOpsErr_SUCCESS)
+         invalidate_dentry_by_parent_entryid(getParentInfo()->getEntryID(), getDelFileName());
 
       return {};
    }
@@ -265,7 +284,21 @@ std::unique_ptr<UnlinkFileMsgEx::ResponseState> UnlinkFileMsgEx::executePrimary(
       logEvent(app->getFileEventLogger(), *getFileEvent(), eventCtx);
    }
 
-   return boost::make_unique<ResponseState>(unlinkRes);
+   if (unlinkRes == FhgfsOpsErr_SUCCESS)
+      invalidate_dentry_by_parent_entryid(getParentInfo()->getEntryID(), getDelFileName());
+
+   auto response = std::make_unique<ResponseState>(unlinkRes);
+   CacheObjectMetadata cacheMeta;
+   StatData statData;
+
+   // the parent's post-op attributes so the client doesn't refetch it
+   if (unlinkRes == FhgfsOpsErr_SUCCESS
+         && isMsgHeaderCompatFeatureFlagSet(UNLINKFILEMSG_COMPAT_FLAG_POSTOPSTAT)
+         && MsgHelperStat::postOpStat(ctx, getParentInfo(), getMsgHeaderUserID(), cacheMeta,
+            statData) )
+      response->setPostOpStat(cacheMeta, statData);
+
+   return response;
 }
 
 std::unique_ptr<UnlinkFileMsgEx::ResponseState> UnlinkFileMsgEx::executeSecondary(
@@ -293,7 +326,7 @@ std::unique_ptr<UnlinkFileMsgEx::ResponseState> UnlinkFileMsgEx::executeSecondar
    }
 
    metaStore->releaseDir(dir.getID());
-   return boost::make_unique<ResponseState>(unlinkMetaRes);
+   return std::make_unique<ResponseState>(unlinkMetaRes);
 }
 
 void UnlinkFileMsgEx::forwardToSecondary(ResponseContext& ctx)

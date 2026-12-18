@@ -1,39 +1,26 @@
 #pragma once
 
 
+#include "common/toolkit/serialization/Serialization.h"
 #include <common/net/message/NetMessage.h>
 #include <common/storage/quota/QuotaData.h>
 #include <common/storage/quota/Quota.h>
 #include <common/Common.h>
 
-#define GETQUOTAINFORESPMSG_MAX_SIZE_FOR_QUOTA_DATA   ( (unsigned)(NETMSG_MAX_PAYLOAD_SIZE - 1024) )
-#define GETQUOTAINFORESPMSG_MAX_ID_COUNT              ( (unsigned) \
-   ( (GETQUOTAINFORESPMSG_MAX_SIZE_FOR_QUOTA_DATA - sizeof(unsigned) ) / sizeof(QuotaData) ) )
-
 
 class GetQuotaInfoRespMsg: public NetMessageSerdes<GetQuotaInfoRespMsg>
 {
    public:
-      /**
-       * Constructor for quota limits (management server).
-       */
-      GetQuotaInfoRespMsg(QuotaDataList* quotaData)
-         : BaseType(NETMSGTYPE_GetQuotaInfoResp), quotaData(quotaData),
-           quotaInodeSupport(QuotaInodeSupport_UNKNOWN) {};
+      // The number of bytes taken by this struct serialized on the wire (without the map contents).
+      // Important for calculating max quota entries per message, so must be updated if the struct
+      // or serialization changes.
+      static const auto SERIALIZED_SIZE = 4 + 8;
 
-      /**
-       * Constructor for quota data (storage server).
-       */
-      GetQuotaInfoRespMsg(QuotaDataList* quotaData, QuotaInodeSupport inodeSupport)
+      static const uint8_t HAS_MORE_ENTRIES_COMPATFLAG = 1;
+
+      GetQuotaInfoRespMsg(QuotaDataMap* quotaData, QuotaInodeSupport inodeSupport)
          : BaseType(NETMSGTYPE_GetQuotaInfoResp), quotaData(quotaData),
            quotaInodeSupport(inodeSupport) {};
-
-      /**
-       * For deserialization only
-       */
-      GetQuotaInfoRespMsg() : BaseType(NETMSGTYPE_GetQuotaInfoResp)
-      {
-      }
 
       template<typename This, typename Ctx>
       static void serialize(This obj, Ctx& ctx)
@@ -44,24 +31,12 @@ class GetQuotaInfoRespMsg: public NetMessageSerdes<GetQuotaInfoRespMsg>
       }
 
    private:
-      QuotaDataList* quotaData;
+      QuotaDataMap* quotaData;
       uint32_t quotaInodeSupport;
 
       // for deserialization
       struct {
-         QuotaDataList quotaData;
+         QuotaDataMap quotaData;
       } parsed;
-
-
-   public:
-      QuotaDataList& getQuotaDataList()
-      {
-         return *quotaData;
-      }
-
-      QuotaInodeSupport getQuotaInodeSupport()
-      {
-         return (QuotaInodeSupport)quotaInodeSupport;
-      }
 };
 

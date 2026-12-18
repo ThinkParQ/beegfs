@@ -1,4 +1,5 @@
 #include <common/net/message/control/GenericResponseMsg.h>
+#include <cstdint>
 #include <common/storage/Path.h>
 #include <program/Program.h>
 #include <common/net/message/storage/creating/MkFileMsg.h>
@@ -44,6 +45,7 @@ std::tuple<FileIDLock, ParentNameLock, FileIDLock> LookupIntentMsgEx::lock(Entry
       // while holding parent lock. And take the lock on the actual entryID.
       entryIDLockForDir = {&store, getParentInfo()->getEntryID(), false};
 
+      seqBeforeRead = inval_current_seq();
       lookupRes = lookup(getParentInfo()->getEntryID(), getEntryName(), isMirrored(),
             &diskEntryInfo, &inodeData, inodeDataOutdated);
       if (lookupRes == FhgfsOpsErr_SUCCESS)
@@ -140,6 +142,7 @@ std::unique_ptr<MirroredMessageResponseState> LookupIntentMsgEx::executeLocally(
       LOG_DBG(GENERAL, SPAM, "Create");
 
       createRes = create(getParentInfo(), getEntryName(), &diskEntryInfo, &inodeData, isSecondary);
+      seqBeforeRead = inval_current_seq();
       switch (createRes)
       {
          case FhgfsOpsErr_SUCCESS:
@@ -164,6 +167,18 @@ std::unique_ptr<MirroredMessageResponseState> LookupIntentMsgEx::executeLocally(
             response.addResponseCreate(FhgfsOpsErr_INTERNAL);
       }
 
+      // the parent's post-op attributes so the client doesn't refetch it
+      if (createRes == FhgfsOpsErr_SUCCESS && !isSecondary
+            && isMsgHeaderCompatFeatureFlagSet(LOOKUPINTENTMSG_COMPATFLAG_PARENTPOSTOPSTAT) )
+      {
+         CacheObjectMetadata parentCacheMeta;
+         StatData parentStatData;
+
+         if (MsgHelperStat::postOpStat(ctx, getParentInfo(), getMsgHeaderUserID(), parentCacheMeta,
+               parentStatData) )
+            response.setParentPostOpStat(parentCacheMeta, parentStatData);
+      }
+
       // note: don't quit here on error because caller might still have requested stat info
    }
 
@@ -179,6 +194,7 @@ std::unique_ptr<MirroredMessageResponseState> LookupIntentMsgEx::executeLocally(
       {
          // lock is not taken on secondary, so we need to perform lookup()
          // for secondary here.
+          seqBeforeRead = inval_current_seq();
           lookupRes = lookup(getParentInfo()->getEntryID(), getEntryName(), isMirrored(),
                  &diskEntryInfo, &inodeData, inodeDataOutdated);
 
@@ -201,7 +217,19 @@ std::unique_ptr<MirroredMessageResponseState> LookupIntentMsgEx::executeLocally(
          // See LookupIntentMsgEx::changesObservableState() for more details
          response.addResponseCreate(createRes);
 
-         return boost::make_unique<ResponseState>(std::move(response));
+         return std::make_unique<ResponseState>(std::move(response));
+      }
+
+      if (!createFlag && lookupRes == FhgfsOpsErr_PATHNOTEXISTS)
+      {
+         uint64_t dentryInvalVersion = 0;
+         CacheId dentryCid = mint_dentry_cacheid_for_connected_watcher(
+            ctx, getParentInfo()->getEntryID(), getEntryName(), &dentryInvalVersion);
+         if (dentryInvalVersion <= seqBeforeRead) // see the stat intent below
+         {
+            response.setDentryCacheId(dentryCid);
+            response.setDentryInvalVersion(dentryInvalVersion);
+         }
       }
    }
 
@@ -213,7 +241,7 @@ std::unique_ptr<MirroredMessageResponseState> LookupIntentMsgEx::executeLocally(
       response.addResponseRevalidate(revalidateRes);
 
       if (revalidateRes != FhgfsOpsErr_SUCCESS)
-         return boost::make_unique<ResponseState>(std::move(response));
+         return std::make_unique<ResponseState>(std::move(response));
    }
 
    // lookup-stat
@@ -226,25 +254,55 @@ std::unique_ptr<MirroredMessageResponseState> LookupIntentMsgEx::executeLocally(
 
       // check if lookup and create failed (we don't have an entryID to stat then)
       if (diskEntryInfo.getEntryID().empty())
-         return boost::make_unique<ResponseState>(std::move(response));
+         return std::make_unique<ResponseState>(std::move(response));
 
-      // Set the watch _before_ updating the stat data.
-      add_target_watch_for_connected_watcher(ctx, &diskEntryInfo);
+      // Only mint cacheID when this meta actually owns the inode.
+      uint64_t inodeInvalVersion = 0;
+      CacheId inodeCid = CACHE_ID_NONE;
+      // check for commContext to see if client has meta caching feature enabled
+      // feature gate here to prevent unnecessary taking of locks
+      if (ctx.getSocket()->commContext)
+      {
+         App* app = Program::getApp();
+         NumNodeID ownerNodeID = diskEntryInfo.getOwnerNodeID();
+         bool isLocalInode = ((!diskEntryInfo.getIsBuddyMirrored()
+               && ownerNodeID == app->getLocalNode().getNumID())
+            || (diskEntryInfo.getIsBuddyMirrored()
+               && ownerNodeID.val() == app->getMetaBuddyGroupMapper()->getLocalGroupID()));
+         if (isLocalInode)
+            inodeCid = mint_inode_cacheid_for_connected_watcher(ctx, &diskEntryInfo, &inodeInvalVersion);
+      }
+      response.setInodeCacheId(inodeCid);
+      response.setInodeInvalVersion(inodeInvalVersion);
 
-      if ((diskEntryInfo.getFeatureFlags() & ENTRYINFO_FEATURE_INLINED) && !inodeDataOutdated)
+      // seqBeforeRead and the fast path's inode data were read in lookup(), before the mint. 
+      // we now check if there has been a change between data read and mint 
+      // if target's version is at most seqBeforeRead from before read means there has been no change since
+      // if there has been a change, stat data again below
+      uint64_t dentryInvalVersion = 0;
+      CacheId dentryCid = mint_dentry_cacheid_for_connected_watcher(
+         ctx, getParentInfo()->getEntryID(), getEntryName(), &dentryInvalVersion);
+      if (dentryInvalVersion <= seqBeforeRead)
+      {
+         response.setDentryCacheId(dentryCid);
+         response.setDentryInvalVersion(dentryInvalVersion);
+      }
+
+      if ((diskEntryInfo.getFeatureFlags() & ENTRYINFO_FEATURE_INLINED) && !inodeDataOutdated
+            && inodeInvalVersion <= seqBeforeRead)
       {
          // For inlined inodes with up-to-date inode data, use stat data fetched during lookup()
          response.addResponseStat(FhgfsOpsErr_SUCCESS, *inodeData.getInodeStatData());
       }
       else
-      {  // read stat data separately
+      {  // read stat data separately, after the mint: never older than the version sent
          StatData statData;
          FhgfsOpsErr statRes = stat(&diskEntryInfo, true, statData);
 
          response.addResponseStat(statRes, statData);
 
          if (statRes != FhgfsOpsErr_SUCCESS)
-            return boost::make_unique<ResponseState>(std::move(response));
+            return std::make_unique<ResponseState>(std::move(response));
       }
    }
 
@@ -259,15 +317,15 @@ std::unique_ptr<MirroredMessageResponseState> LookupIntentMsgEx::executeLocally(
 
       // don't open if create failed
       if ((createRes != FhgfsOpsErr_SUCCESS) && (getIntentFlags() & LOOKUPINTENTMSG_FLAG_CREATE))
-         return boost::make_unique<ResponseState>(std::move(response));
+         return std::make_unique<ResponseState>(std::move(response));
 
       // if it's not a regular file, we don't open that
       if (!DirEntryType_ISREGULARFILE(diskEntryInfo.getEntryType()))
-         return boost::make_unique<ResponseState>(std::move(response));
+         return std::make_unique<ResponseState>(std::move(response));
 
       // check if lookup and/or create failed (we don't have an entryID to open then)
       if (diskEntryInfo.getEntryID().empty())
-         return boost::make_unique<ResponseState>(std::move(response));
+         return std::make_unique<ResponseState>(std::move(response));
 
       StripePattern* pattern = NULL;
 
@@ -278,7 +336,7 @@ std::unique_ptr<MirroredMessageResponseState> LookupIntentMsgEx::executeLocally(
          response.addResponseOpen(openRes, std::move(fileHandleID),
                std::unique_ptr<StripePattern>(dummyPattern.clone()), pathInfo);
 
-         return boost::make_unique<ResponseState>(std::move(response));
+         return std::make_unique<ResponseState>(std::move(response));
       }
 
       response.addResponseOpen(openRes, std::move(fileHandleID),
@@ -287,7 +345,7 @@ std::unique_ptr<MirroredMessageResponseState> LookupIntentMsgEx::executeLocally(
 
    updateNodeOp(ctx, getOpCounterType());
 
-   return boost::make_unique<ResponseState>(std::move(response));
+   return std::make_unique<ResponseState>(std::move(response));
 }
 
 FhgfsOpsErr LookupIntentMsgEx::lookup(const std::string& parentEntryID,
@@ -507,6 +565,10 @@ FhgfsOpsErr LookupIntentMsgEx::create(EntryInfo* parentInfo, const std::string& 
 
    res = MsgHelperMkFile::mkFile(*dir, &mkDetails, &getPreferredTargets(), 0, 0,
       pattern, rstInfo.get(), outEntryInfo, outInodeData);
+
+   // before executeLocally() samples seqBeforeRead, so the creator's reply keeps its dentry CacheId
+   if (!isSecondary && res == FhgfsOpsErr_SUCCESS)
+      invalidate_dentry_by_parent_entryid(parentInfo->getEntryID(), entryName);
 
    if (res == FhgfsOpsErr_SUCCESS && shouldFixTimestamps())
    {

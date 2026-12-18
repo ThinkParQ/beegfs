@@ -1,122 +1,62 @@
-include_directories(
-	source
-)
+file(GLOB_RECURSE SOURCE_FILES "${CMAKE_CURRENT_LIST_DIR}/source/*.cpp")
+list(FILTER SOURCE_FILES EXCLUDE REGEX ".*/Main\\.cpp$")
+add_library(mon STATIC ${SOURCE_FILES})
 
-add_library(
-	mon STATIC
-	./source/exception/CurlException.h
-	./source/exception/DatabaseException.h
-	./source/net/message/NetMessageFactory.h
-	./source/net/message/NetMessageFactory.cpp
-	./source/net/message/nodes/HeartbeatMsgEx.h
-	./source/components/NodeListRequestor.cpp
-	./source/components/StatsCollector.h
-	./source/components/StatsCollector.cpp
-	./source/components/NodeListRequestor.h
-	./source/components/worker/GetNodesWork.cpp
-	./source/components/worker/RequestMetaDataWork.cpp
-	./source/components/worker/RequestStorageDataWork.cpp
-	./source/components/worker/RequestStorageDataWork.h
-	./source/components/worker/RequestMetaDataWork.h
-	./source/components/worker/GetNodesWork.h
-	./source/components/CleanUp.cpp
-	./source/components/CleanUp.h
-	./source/app/Config.h
-	./source/app/App.h
-	./source/app/Config.cpp
-	./source/app/App.cpp
-	./source/app/SignalHandler.cpp
-	./source/app/SignalHandler.h
-	./source/app/Main.cpp
-	./source/misc/CurlWrapper.cpp
-	./source/misc/InfluxDB.cpp
-	./source/misc/CurlWrapper.h
-	./source/misc/Cassandra.h
-	./source/misc/InfluxDB.h
-	./source/misc/Cassandra.cpp
-	./source/misc/TSDatabase.h
-	./source/nodes/NodeStoreMgmtEx.cpp
-	./source/nodes/NodeStoreStorageEx.cpp
-	./source/nodes/NodeStoreMetaEx.h
-	./source/nodes/StorageNodeEx.h
-	./source/nodes/NodeStoreMetaEx.cpp
-	./source/nodes/MetaNodeEx.cpp
-	./source/nodes/MgmtNodeEx.cpp
-	./source/nodes/NodeStoreStorageEx.h
-	./source/nodes/StorageNodeEx.cpp
-	./source/nodes/MetaNodeEx.h
-	./source/nodes/MgmtNodeEx.h
-	./source/nodes/NodeStoreMgmtEx.h
-)
+pkg_check_modules(CURL REQUIRED libcurl)
 
-target_include_directories(
-	mon PRIVATE
-	../thirdparty/source/datastax
+target_include_directories(mon 
+  PUBLIC "source"
+  PRIVATE "../thirdparty/source/datastax"
+  PRIVATE ${CURL_INCLUDE_DIRS}
 )
-
-target_link_libraries(
-	mon
-	beegfs-common
-	pthread
-	dl
-	curl
+target_link_libraries(mon
+  PUBLIC common
+  PRIVATE ${CURL_LIBRARIES}
 )
-
-add_executable(
-	beegfs-mon
-	source/app/Main.cpp
+target_compile_options(mon
+  PRIVATE ${CURL_CFLAGS_OTHER}
 )
+add_config_generator(mon)
+add_tidy_target(mon ${SOURCE_FILES})
 
-target_link_libraries(
-	beegfs-mon
-	mon
-)
+add_executable(beegfs-mon "source/app/Main.cpp")
+target_link_libraries(beegfs-mon PRIVATE mon)
 
-# if(NOT BEEGFS_SKIP_TESTS)
-# 	add_executable(
-# 		test-meta
-# 		# no tests yet
-# 	)
-# 
-# 	target_link_libraries(
-# 		test-mon
-# 		mon
-# 		gtest
-# 	)
-# 
-# 	# required for a test
-# 	file(
-# 		COPY ${CMAKE_CURRENT_SOURCE_DIR}/build/dist/etc/beegfs-mon.conf
-# 		DESTINATION dist/etc/
-# 	)
-# 
-# 	add_test(
-# 		NAME test-mon
-# 		COMMAND test-mon --compiler
-# 	)
-# endif()
 
 install(
-	TARGETS beegfs-mon
-	DESTINATION "usr/sbin"
-	COMPONENT "mon"
+  TARGETS beegfs-mon
+  DESTINATION "opt/beegfs/sbin"
+  COMPONENT mon
+)
+if(SYSTEMD_UNIT_DIR)
+  install(
+    FILES
+      "build/dist/usr/lib/systemd/system/beegfs-mon.service"
+      "build/dist/usr/lib/systemd/system/beegfs-mon@.service"
+    DESTINATION "${SYSTEMD_UNIT_DIR}"
+    COMPONENT mon
+  )
+endif()
+install(
+  FILES "build/dist/etc/beegfs-mon.conf"
+  DESTINATION "etc/beegfs"
+  COMPONENT mon
+)
+install(
+  FILES "build/dist/etc/beegfs-mon.auth"
+  DESTINATION "etc/beegfs"
+  PERMISSIONS OWNER_READ OWNER_WRITE
+  COMPONENT mon
 )
 
 install(
-	FILES "build/dist/usr/lib/systemd/system/beegfs-mon.service" "build/dist/usr/lib/systemd/system/beegfs-mon@.service"
-	DESTINATION "${CMAKE_INSTALL_LIBDIR}/systemd/system"
-	COMPONENT "mon"
+  FILES "build/dist/etc/default/beegfs-mon"
+  DESTINATION "etc/default"
+  COMPONENT mon
 )
 
 install(
-	FILES "build/dist/etc/beegfs-mon.conf"
-	DESTINATION "etc/beegfs"
-	COMPONENT "mon"
+  DIRECTORY "scripts/grafana"
+  DESTINATION "opt/beegfs/scripts"
+  COMPONENT mon_grafana
 )
-
-install(
-	FILES "build/dist/etc/beegfs-mon.auth"
-	DESTINATION "etc/beegfs"
-	COMPONENT "mon"
-)
-

@@ -19,7 +19,7 @@ static inline void OpenFileMsg_initFromSession(OpenFileMsg* this,
    const struct FileEvent* fileEvent);
 
 // virtual functions
-extern void OpenFileMsg_serializePayload(NetMessage* this, SerializeCtx* ctx);
+void OpenFileMsg_serializePayload(NetMessage* this, SerializeCtx* ctx);
 
 
 struct OpenFileMsg

@@ -2,9 +2,9 @@
 #define TESTTABLE_H_
 
 #include <database/Table.h>
+#include <toolkit/scoped_ptr.h>
 #include "FlatTest.h"
 
-#include <boost/scoped_ptr.hpp>
 #include <gtest/gtest.h>
 
 class TestTable : public FlatTest
@@ -14,7 +14,7 @@ class TestTable : public FlatTest
       void TearDown();
 
    protected:
-      boost::scoped_ptr<Table<Data> > table;
+      scoped_ptr<Table<Data> > table;
 };
 
 #endif

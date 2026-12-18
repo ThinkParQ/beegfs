@@ -75,7 +75,7 @@ void Serialization_serializeCharArray(SerializeCtx* ctx, unsigned arrLen, const 
  * @return false on error (e.g. arrLen is greater than bufLen)
  */
 bool Serialization_deserializeCharArray(DeserializeCtx* ctx,
-   unsigned* outElemNum, const char** outArrStart, unsigned* outLen)
+   unsigned* outElemNum, const char** outArrStart)
 {
    if(unlikely(!Serialization_deserializeUInt(ctx, outElemNum) ) )
       return false;

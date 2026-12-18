@@ -146,6 +146,9 @@ bool BitStore::operator==(const BitStore& other) const
  */
 BitStore& BitStore::operator=(const BitStore& other)
 {
+   if (this == &other)
+      return *this;
+
    setSize(other.numBits);
 
    this->lowerBits = other.lowerBits;

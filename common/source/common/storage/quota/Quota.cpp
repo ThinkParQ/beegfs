@@ -13,8 +13,6 @@ std::ostream& operator<<(std::ostream& stream, const QuotaBlockDeviceFsType type
       return stream << "XFS";
    case QuotaBlockDeviceFsType_ZFS:
       return stream << "ZFS";
-   case QuotaBlockDeviceFsType_ZFSOLD:
-      return stream << "ZFS<0.7.4";
    }
 
    return stream << "Invalid";

@@ -1,16 +1,15 @@
 #ifndef DISTINCT_H_
 #define DISTINCT_H_
 
-#include <boost/type_traits/decay.hpp>
-#include <boost/utility/result_of.hpp>
+#include <type_traits>
 
 template<typename Source, typename KeyExtract>
 class Distinct
 {
    private:
-      typedef typename boost::decay<
-            typename boost::result_of<KeyExtract(typename Source::ElementType&)>::type
-         >::type KeyType;
+      typedef std::decay_t<
+            std::invoke_result_t<KeyExtract, typename Source::ElementType&>
+         > KeyType;
 
    public:
       typedef typename Source::ElementType ElementType;

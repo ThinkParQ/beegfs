@@ -34,8 +34,8 @@ static inline char const* EntryInfo_getEntryID(const EntryInfo* this);
 static inline void EntryInfo_updateFileName(EntryInfo *this, const char* newFileName);
 static inline bool EntryInfo_getIsBuddyMirrored(const EntryInfo *this);
 
-extern void EntryInfo_serialize(SerializeCtx* ctx, const EntryInfo* this);
-extern bool EntryInfo_deserialize(DeserializeCtx* ctx, EntryInfo* outThis);
+void EntryInfo_serialize(SerializeCtx* ctx, const EntryInfo* this);
+bool EntryInfo_deserialize(DeserializeCtx* ctx, EntryInfo* outThis);
 
 
 typedef struct NodeOrGroup

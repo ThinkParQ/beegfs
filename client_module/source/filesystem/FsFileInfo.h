@@ -22,30 +22,30 @@ struct FsFileInfo;
 typedef struct FsFileInfo FsFileInfo;
 
 
-extern void FsFileInfo_init(FsFileInfo* this, App* app, unsigned accessFlags,
+void FsFileInfo_init(FsFileInfo* this, App* app, unsigned accessFlags,
    FileHandleType handleType);
-extern FsFileInfo* FsFileInfo_construct(App* app, unsigned accessFlags, FileHandleType handleType);
-extern void FsFileInfo_uninit(FsObjectInfo* this);
+FsFileInfo* FsFileInfo_construct(App* app, unsigned accessFlags, FileHandleType handleType);
+void FsFileInfo_uninit(FsObjectInfo* this);
 
-extern void FsFileInfo_incCacheHits(FsFileInfo* this);
-extern void FsFileInfo_decCacheHits(FsFileInfo* this);
+void FsFileInfo_incCacheHits(FsFileInfo* this);
+void FsFileInfo_decCacheHits(FsFileInfo* this);
 
 // getters & setters
-extern unsigned FsFileInfo_getAccessFlags(FsFileInfo* this);
-extern FileHandleType FsFileInfo_getHandleType(FsFileInfo* this);
-extern void FsFileInfo_setAppending(FsFileInfo* this, bool appending);
-extern bool FsFileInfo_getAppending(FsFileInfo* this);
-extern ssize_t FsFileInfo_getCacheHits(FsFileInfo* this);
-extern void FsFileInfo_setAllowCaching(FsFileInfo* this, bool allowCaching);
-extern bool FsFileInfo_getAllowCaching(FsFileInfo* this);
-extern void FsFileInfo_setLastReadOffset(FsFileInfo* this, loff_t lastReadOffset);
-extern loff_t FsFileInfo_getLastReadOffset(FsFileInfo* this);
-extern void FsFileInfo_setLastWriteOffset(FsFileInfo* this, loff_t lastWriteOffset);
-extern loff_t FsFileInfo_getLastWriteOffset(FsFileInfo* this);
-extern void FsFileInfo_getIOInfo(FsFileInfo* this, struct FhgfsInode* fhgfsInode,
+unsigned FsFileInfo_getAccessFlags(FsFileInfo* this);
+FileHandleType FsFileInfo_getHandleType(FsFileInfo* this);
+void FsFileInfo_setAppending(FsFileInfo* this, bool appending);
+bool FsFileInfo_getAppending(FsFileInfo* this);
+ssize_t FsFileInfo_getCacheHits(FsFileInfo* this);
+void FsFileInfo_setAllowCaching(FsFileInfo* this, bool allowCaching);
+bool FsFileInfo_getAllowCaching(FsFileInfo* this);
+void FsFileInfo_setLastReadOffset(FsFileInfo* this, loff_t lastReadOffset);
+loff_t FsFileInfo_getLastReadOffset(FsFileInfo* this);
+void FsFileInfo_setLastWriteOffset(FsFileInfo* this, loff_t lastWriteOffset);
+loff_t FsFileInfo_getLastWriteOffset(FsFileInfo* this);
+void FsFileInfo_getIOInfo(FsFileInfo* this, struct FhgfsInode* fhgfsInode,
    struct RemotingIOInfo* outIOInfo);
-extern void FsFileInfo_setUsedEntryLocking(FsFileInfo* this);
-extern bool FsFileInfo_getUsedEntryLocking(FsFileInfo* this);
+void FsFileInfo_setUsedEntryLocking(FsFileInfo* this);
+bool FsFileInfo_getUsedEntryLocking(FsFileInfo* this);
 
 
 #endif /*FSFILEINFO_H_*/

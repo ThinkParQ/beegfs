@@ -45,7 +45,7 @@ struct HighResolutionStats
 };
 
 template<>
-struct ListSerializationHasLength<HighResolutionStats> : boost::false_type {};
+struct ListSerializationHasLength<HighResolutionStats> : std::false_type {};
 
 typedef std::list<HighResolutionStats> HighResStatsList;
 typedef HighResStatsList::iterator HighResStatsListIter;

@@ -1346,7 +1346,7 @@ bool InternodeSyncer::downloadAllExceededQuotaLists(const StoragePoolPtr storage
       retVal = false;
    }
 
-   if (downloadExceededQuotaList(storagePool->getId(), QuotaDataType_USER, QuotaLimitType_INODE,
+   if (downloadExceededQuotaList(storagePool->getId(), QuotaDataType_GROUP, QuotaLimitType_INODE,
       &tmpExceededGIDsInode, error))
    {
       for (auto iter = targets.begin(); iter != targets.end(); iter++)

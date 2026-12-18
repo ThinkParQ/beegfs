@@ -2,16 +2,20 @@
 #define GETENTRYINFORESP_H_
 
 #include <common/net/message/NetMessage.h>
+#include <common/storage/CacheId.h>
 #include <common/storage/PathInfo.h>
 #include <common/storage/RemoteStorageTarget.h>
 #include <common/storage/striping/StripePattern.h>
+
+// Compat feature flag mirror of meta-side GetEntryInfoRespMsg.h.
+#define GETENTRYINFORESPMSG_COMPATFLAG_HAS_CACHEID   0x01
 
 struct GetEntryInfoRespMsg;
 typedef struct GetEntryInfoRespMsg GetEntryInfoRespMsg;
 
 static inline void GetEntryInfoRespMsg_init(GetEntryInfoRespMsg* this);
 
-extern bool GetEntryInfoRespMsg_deserializePayload(NetMessage* this, DeserializeCtx* ctx);
+bool GetEntryInfoRespMsg_deserializePayload(NetMessage* this, DeserializeCtx* ctx);
 
 struct GetEntryInfoRespMsg
 {
@@ -36,6 +40,8 @@ struct GetEntryInfoRespMsg
    uint32_t numSessionsRead;
    uint32_t numSessionsWrite;
    uint8_t  fileDataState;
+
+   CacheId cacheId;
 };
 
 extern const struct NetMessageOps GetEntryInfoRespMsg_Ops;
@@ -44,6 +50,7 @@ void GetEntryInfoRespMsg_init(GetEntryInfoRespMsg* this)
 {
    NetMessage_init(&this->netMessage, NETMSGTYPE_GetEntryInfoResp, &GetEntryInfoRespMsg_Ops);
    RemoteStorageTarget_init(&this->rst);
+   this->cacheId = CACHE_ID_NONE;
 }
 
 static inline int GetEntryInfoRespMsg_getResult(GetEntryInfoRespMsg* this)

@@ -409,7 +409,7 @@ struct dentry* __FhgfsOpsExport_lookupDentryFromNfsHandle(struct super_block *sb
    comparisonInfo.inodeHash = inodeHash;
    comparisonInfo.entryID = entryID;
 
-   inode = ilookup5(sb, inodeHash, __FhgfsOps_compareInodeID,
+   inode = ilookup5(sb, inodeHash, __FhgfsOps_testInode,
       &comparisonInfo); // (ilookup5 calls iget() on match)
 
    if(!inode)
@@ -417,7 +417,6 @@ struct dentry* __FhgfsOpsExport_lookupDentryFromNfsHandle(struct super_block *sb
 
       App* app = FhgfsOps_getApp(sb);
       fhgfs_stat fhgfsStat;
-      struct kstat kstat;
       FhgfsOpsErr statRes = FhgfsOpsErr_SUCCESS;
 
       NumNodeID ownerNodeID;
@@ -426,9 +425,7 @@ struct dentry* __FhgfsOpsExport_lookupDentryFromNfsHandle(struct super_block *sb
 
       NumNodeID parentNodeID;
       char* statParentEntryID;
-
-      unsigned int metaVersion;
-      const struct inode *ns_anchor = NULL;
+      CacheId reconnectCid = CACHE_ID_NONE;
 
       if (!lookupParent)
       {
@@ -466,7 +463,7 @@ struct dentry* __FhgfsOpsExport_lookupDentryFromNfsHandle(struct super_block *sb
       // communicate
 
       statRes = FhgfsOpsRemoting_statAndGetParentInfo(app, &entryInfo, &fhgfsStat,
-         &parentNodeID, &statParentEntryID);
+         &parentNodeID, &statParentEntryID, &reconnectCid);
 
       // the lookup of parent information may have failed. this can happen if the entry info we
       // tried to stat describes a directory inode that is mirrored, but whose parent directory is
@@ -476,21 +473,15 @@ struct dentry* __FhgfsOpsExport_lookupDentryFromNfsHandle(struct super_block *sb
       {
          entryInfo.featureFlags ^= ENTRYINFO_FEATURE_BUDDYMIRRORED;
          statRes = FhgfsOpsRemoting_statAndGetParentInfo(app, &entryInfo, &fhgfsStat,
-            &parentNodeID, &statParentEntryID);
+            &parentNodeID, &statParentEntryID, &reconnectCid);
       }
 
       if(statRes != FhgfsOpsErr_SUCCESS)
          goto err_cleanup_entryinfo;
 
-      // entry found => create inode
-      metaVersion = fhgfsStat.metaVersion;
-      /* Map server ids into the sb's userns using the root inode as the anchor. */
-      ns_anchor = sb->s_root ? d_inode(sb->s_root) : NULL;
-      OsTypeConv_kstatFhgfsToOs(ns_anchor, &fhgfsStat, &kstat);
-
-      kstat.ino = inodeHash;
-
-      inode = __FhgfsOps_newInode(sb, &kstat, 0, &entryInfo, &iSizeHints, metaVersion);
+      // entry found => create inode (use pre-computed inodeHash to match the ilookup5 above)
+      inode = __FhgfsOps_newInodeWithExplicitHash(sb, &fhgfsStat, inodeHash, 0, &entryInfo,
+         (NumNodeID){0}, &iSizeHints);
 
       if (likely(inode) )
       {
@@ -510,6 +501,12 @@ struct dentry* __FhgfsOpsExport_lookupDentryFromNfsHandle(struct super_block *sb
             EntryInfo_updateSetParentEntryID(&fhgfsInode->entryInfo, statParentEntryID);
             FhgfsInode_entryInfoWriteUnlock(fhgfsInode); // U N L O C K
          }
+
+         /* Install the CacheObject subscribed by the reconnect stat. Runs
+          * after the entryInfo update above so the helper's meta-node
+          * resolution uses the corrected parentEntryID. */
+         FhgfsInode_updateCacheObjectFromRPC(BEEGFS_INODE(inode), app, reconnectCid,
+            fhgfsStat.invalVersion, fhgfsStat.sessionEpoch);
       }
 
    }
@@ -679,24 +676,21 @@ struct dentry* FhgfsOpsExport_getParentDentry(struct dentry* childDentry)
       Logger_logFormatted(log, Log_SPAM, logContext, "Find inode for ID: %s inodeHash: %lu",
          comparisonInfo.entryID, comparisonInfo.inodeHash);
 
-      parentInode = ilookup5(superBlock, comparisonInfo.inodeHash, __FhgfsOps_compareInodeID,
+      parentInode = ilookup5(superBlock, comparisonInfo.inodeHash, __FhgfsOps_testInode,
          &comparisonInfo); // (ilookup5 calls iget() on match)
 
       if(!parentInode)
       { // not found in cache => try to get it from mds
 
          fhgfs_stat fhgfsStat;
-         struct kstat kstat;
          FhgfsOpsErr statRes = FhgfsOpsErr_SUCCESS;
          const char* fileName = StringTk_strDup("<nfs_fh>");
          EntryInfo parentInfo;
-         unsigned int metaVersion;
 
          NumNodeID parentNodeID = (NumNodeID){0};
          char* parentEntryID = NULL;
-         const struct inode *ns_anchor = NULL;
-
          NumNodeID parentOwnerNodeID;
+         CacheId reconnectCid = CACHE_ID_NONE;
 
          FhgfsIsizeHints iSizeHints;
 
@@ -727,7 +721,7 @@ struct dentry* FhgfsOpsExport_getParentDentry(struct dentry* childDentry)
          FhgfsInode_initIsizeHints(NULL, &iSizeHints);
 
          statRes = FhgfsOpsRemoting_statAndGetParentInfo(app, &parentInfo, &fhgfsStat,
-            &parentNodeID, &parentEntryID);
+            &parentNodeID, &parentEntryID, &reconnectCid);
 
          // the lookup of parent information may have failed. this can happen if the entry info we
          // tried to stat describes a directory inode that is mirrored, but whose parent directory
@@ -737,7 +731,7 @@ struct dentry* FhgfsOpsExport_getParentDentry(struct dentry* childDentry)
          {
             parentInfo.featureFlags ^= ENTRYINFO_FEATURE_BUDDYMIRRORED;
             statRes = FhgfsOpsRemoting_statAndGetParentInfo(app, &parentInfo, &fhgfsStat,
-               &parentNodeID, &parentEntryID);
+               &parentNodeID, &parentEntryID, &reconnectCid);
          }
 
          if(statRes != FhgfsOpsErr_SUCCESS)
@@ -746,20 +740,9 @@ struct dentry* FhgfsOpsExport_getParentDentry(struct dentry* childDentry)
             goto outErr;
          }
 
-         // entry found => create inode
-         metaVersion = fhgfsStat.metaVersion;
-         /*
-          * Map server ids into the mount/sb user namespace.
-          * Prefer the child inode as the anchor; fall back to sb->s_root.
-          */
-         ns_anchor = childInode ? childInode :
-                     (superBlock->s_root ? d_inode(superBlock->s_root) : NULL);
-         OsTypeConv_kstatFhgfsToOs(ns_anchor, &fhgfsStat, &kstat);
-
-         kstat.ino = comparisonInfo.inodeHash;
-
-         parentInode = __FhgfsOps_newInodeWithParentID(superBlock, &kstat, 0, &parentInfo,
-            parentNodeID, &iSizeHints, metaVersion);
+         // entry found => create inode (use pre-computed hash to match the ilookup5 above)
+         parentInode = __FhgfsOps_newInodeWithExplicitHash(superBlock, &fhgfsStat,
+            comparisonInfo.inodeHash, 0, &parentInfo, parentNodeID, &iSizeHints);
 
          if (likely(parentInode) && parentEntryID)
          {  // update the parentEntryID
@@ -770,6 +753,13 @@ struct dentry* FhgfsOpsExport_getParentDentry(struct dentry* childDentry)
             EntryInfo_updateSetParentEntryID(&parentFhgfsInode->entryInfo, parentEntryID);
             FhgfsInode_entryInfoWriteUnlock(parentFhgfsInode); // U N L O C K
          }
+
+         /* Install the CacheObject subscribed by the reconnect stat. Runs
+          * after the entryInfo update above so the helper's meta-node
+          * resolution uses the corrected parentEntryID. */
+         if (likely(parentInode))
+            FhgfsInode_updateCacheObjectFromRPC(BEEGFS_INODE(parentInode), app, reconnectCid,
+               fhgfsStat.invalVersion, fhgfsStat.sessionEpoch);
 
       }
 

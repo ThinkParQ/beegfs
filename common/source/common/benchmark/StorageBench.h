@@ -26,8 +26,6 @@
 // map for throughput results; key: targetID, value: throughput in kb/s
 typedef std::map<uint16_t, int64_t> StorageBenchResultsMap;
 typedef StorageBenchResultsMap::iterator StorageBenchResultsMapIter;
-typedef StorageBenchResultsMap::const_iterator StorageBenchResultsMapCIter;
-typedef StorageBenchResultsMap::value_type StorageBenchResultsMapVal;
 
 
 /*

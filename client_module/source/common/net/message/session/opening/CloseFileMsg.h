@@ -10,6 +10,9 @@
 #define CLOSEFILEMSG_FLAG_CANCELAPPENDLOCKS  2 /* cancel append locks of this file handle */
 #define CLOSEFILEMSG_FLAG_HAS_EVENT          8 /* contains file event logging information */
 
+// ask for the file's post-op stat data in the response (older metas ignore it)
+#define CLOSEFILEMSG_COMPAT_FLAG_POSTOPSTAT 1
+
 /**
  * This message supports sending (serialization) only, i.e. no deserialization implemented!!
  */
@@ -23,7 +26,7 @@ static inline void CloseFileMsg_initFromSession(CloseFileMsg* this, NumNodeID cl
    const struct FileEvent* fileEvent);
 
 // virtual functions
-extern void CloseFileMsg_serializePayload(NetMessage* this, SerializeCtx* ctx);
+void CloseFileMsg_serializePayload(NetMessage* this, SerializeCtx* ctx);
 
 
 struct CloseFileMsg

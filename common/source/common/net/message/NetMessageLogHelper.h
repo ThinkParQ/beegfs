@@ -75,8 +75,10 @@ inline std::string netMessageTypeToStr(int type)
       case NETMSGTYPE_RemoveStoragePoolResp: return "RemoveStoragePoolResp (1072)";
       case NETMSGTYPE_Handshake: return "Handshake (1073)";
       case NETMSGTYPE_HandshakeResp: return "HandshakeResp (1074)";
-      case NETMSGTYPE_ReadInvalidations: return "ReadInvalidations (1075)";
-      case NETMSGTYPE_ReadInvalidationsResp: return "ReadInvalidationsResp (1076)";
+      case NETMSGTYPE_ReadChannel: return "ReadChannel (1075)";
+      case NETMSGTYPE_ReadChannelResp: return "ReadChannelResp (1076)";
+      case NETMSGTYPE_WriteChannel: return "WriteChannel (1077)";
+      case NETMSGTYPE_WriteChannelResp: return "WriteChannelResp (1078)";
       case NETMSGTYPE_MkDir: return "MkDir (2001)";
       case NETMSGTYPE_MkDirResp: return "MkDirResp (2002)";
       case NETMSGTYPE_RmDir: return "RmDir (2003)";

@@ -9,7 +9,7 @@
 class SetAttrMsgEx : public MirroredMessage<SetAttrMsg, std::tuple<FileIDLock, FileIDLock>>
 {
    public:
-      typedef ErrorCodeResponseState<SetAttrRespMsg, NETMSGTYPE_SetAttr> ResponseState;
+      typedef PostOpResponseState<SetAttrRespMsg, NETMSGTYPE_SetAttr> ResponseState;
 
       virtual bool processIncoming(ResponseContext& ctx) override;
 

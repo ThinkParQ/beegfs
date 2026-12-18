@@ -18,7 +18,7 @@ struct CommKitVecHelper;
 typedef struct CommKitVecHelper CommKitVecHelper;
 
 
-extern int64_t FhgfsOpsCommKitVec_rwFileCommunicate(App* app, RemotingIOInfo* ioInfo,
+int64_t FhgfsOpsCommKitVec_rwFileCommunicate(App* app, RemotingIOInfo* ioInfo,
    FhgfsCommKitVec* comm, Fhgfs_RWType rwType);
 
 

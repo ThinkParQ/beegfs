@@ -1,7 +1,6 @@
 #include <common/net/message/control/GenericResponseMsg.h>
 #include <common/net/message/session/opening/CloseChunkFileRespMsg.h>
 #include <common/toolkit/SessionTk.h>
-#include <net/msghelpers/MsgHelperIO.h>
 #include <program/Program.h>
 #include <toolkit/StorageTkEx.h>
 #include "CloseChunkFileMsgEx.h"

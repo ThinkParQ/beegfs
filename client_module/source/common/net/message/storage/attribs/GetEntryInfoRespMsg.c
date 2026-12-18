@@ -51,6 +51,13 @@ bool GetEntryInfoRespMsg_deserializePayload(NetMessage* this, DeserializeCtx* ct
    if (!Serialization_deserializeUInt8(ctx, &thisCast->fileDataState))
       goto fail_cleanup_rst;
 
+   if (NetMessage_isMsgHeaderCompatFeatureFlagSet(this,
+      GETENTRYINFORESPMSG_COMPATFLAG_HAS_CACHEID))
+   {
+      if (!Serialization_deserializeUInt64(ctx, &thisCast->cacheId))
+         goto fail_cleanup_rst;
+   }
+
    return true;
 
 fail_cleanup_rst:

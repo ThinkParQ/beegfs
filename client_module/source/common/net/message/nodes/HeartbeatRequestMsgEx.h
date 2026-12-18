@@ -10,7 +10,7 @@ typedef struct HeartbeatRequestMsgEx HeartbeatRequestMsgEx;
 static inline void HeartbeatRequestMsgEx_init(HeartbeatRequestMsgEx* this);
 
 // virtual functions
-extern bool __HeartbeatRequestMsgEx_processIncoming(NetMessage* this, struct App* app,
+bool __HeartbeatRequestMsgEx_processIncoming(NetMessage* this, struct App* app,
    struct sockaddr_in6* fromAddr, struct Socket* sock, char* respBuf, size_t bufLen);
 
 

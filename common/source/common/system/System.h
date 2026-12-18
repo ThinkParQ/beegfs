@@ -23,24 +23,13 @@ class System
       static bool bindToNumaNode(int nodeNum);
       static pid_t getTID();
       static bool incProcessFDLimit(uint64_t newLimit, uint64_t* outOldLimit);
-      static void getMemoryInfo(uint64_t *memTotal, uint64_t *memFree, uint64_t *memCached,
-         uint64_t *memBuffered);
-      static uint64_t getUsableMemorySize();
       static std::string getDevicePathFromMountpoint(std::string mountpoint);
       static std::string getFsUUID(std::string mountpoint);
       static std::pair<FhgfsOpsErr, std::string> getPartUUID(std::string mountpoint);
       static std::string getMachineUUID();
 
-      static std::string getUserNameFromUID(unsigned uid);
-      static bool getUIDFromUserName(std::string username, uid_t* outUID);
-      static std::string getGroupNameFromGID(unsigned gid);
-      static bool getGIDFromGroupName(std::string groupname, gid_t* outGID);
-      static void getAllUserIDs(UIntList* outUserIDs, bool ignoreSystemUsers);
-      static void getAllGroupIDs(UIntList* outGroupIDs, bool ignoreSystemGroups);
-
       static void setFsIDs(unsigned uid, unsigned gid, unsigned *outPreviousUID,
          unsigned *outPreviousGID);
-      static bool dropUserAndGroupEffectiveID();
       static void elevateUserAndGroupFsID(unsigned* outPreviousUID, unsigned* outPreviousGID);
 
 

@@ -22,6 +22,9 @@
 #define LOOKUPINTENTMSG_FLAG_USE_QUOTA          1 /* if the message contains quota information */
 #define LOOKUPINTENTMSG_FLAG_HAS_EVENT          8 /* contains file event logging information */
 
+// client asks for the parent directory's post-op stat data after a create (older metas ignore it)
+#define LOOKUPINTENTMSG_COMPATFLAG_PARENTPOSTOPSTAT 1
+
 class LookupIntentMsg : public MirroredMessageBase<LookupIntentMsg>
 {
    friend class AbstractNetMessageFactory;

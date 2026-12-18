@@ -30,8 +30,8 @@ BEEGFS_DEFINE_FAULT(commkit_recvheader_timeout);
 BEEGFS_DEFINE_FAULT(commkit_readfile_receive_timeout);
 BEEGFS_DEFINE_FAULT(commkit_writefile_senddata_timeout);
 
-extern bool beegfs_fault_inject_init(void);
-extern void beegfs_fault_inject_release(void);
+bool beegfs_fault_inject_init(void);
+void beegfs_fault_inject_release(void);
 
 #else // BEEGFS_DEBUG
 

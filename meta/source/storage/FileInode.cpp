@@ -4,6 +4,7 @@
 #include <common/storage/StorageDefinitions.h>
 #include <toolkit/XAttrTk.h>
 #include <program/Program.h>
+#include <components/InvalWatch.h>
 #include "FileInode.h"
 #include "Locking.h"
 
@@ -139,7 +140,7 @@ FhgfsOpsErr FileInode::setRemoteStorageTarget(EntryInfo* entryInfo, const Remote
    const char* logContext = "Set Remote Storage Target (FileInode)";
 
    FhgfsOpsErr retVal = FhgfsOpsErr_SUCCESS;
-   SafeRWLock safeLock(&rwlock, SafeRWLock_WRITE);
+   RWLockGuard safeLock(rwlock, SafeRWLock_WRITE);
 
    auto [isValid, details] = rst.validateWithDetails();
    if (!isValid)
@@ -165,14 +166,13 @@ FhgfsOpsErr FileInode::setRemoteStorageTarget(EntryInfo* entryInfo, const Remote
          retVal = FhgfsOpsErr_INTERNAL;
    }
 
-   safeLock.unlock();
    return retVal;
 }
 
 FhgfsOpsErr FileInode::clearRemoteStorageTarget(EntryInfo* entryInfo)
 {
    const char* logContext = "Clear Remote Storage Target (FileInode)";
-   UniqueRWLock lock(rwlock, SafeRWLock_WRITE);
+   RWLockGuard lock(rwlock, SafeRWLock_WRITE);
 
    if (!this->getIsRstAvailableUnlocked())
       return FhgfsOpsErr_SUCCESS;
@@ -221,7 +221,7 @@ FhgfsOpsErr FileInode::clearRemoteStorageTarget(EntryInfo* entryInfo)
  */
 void FileInode::decNumSessionsAndStore(EntryInfo* entryInfo, unsigned accessFlags)
 {
-   SafeRWLock safeLock(&rwlock, SafeRWLock_WRITE);
+   RWLockGuard safeLock(rwlock, SafeRWLock_WRITE);
 
    if(accessFlags & OPENFILE_ACCESS_READ)
    {
@@ -245,13 +245,15 @@ void FileInode::decNumSessionsAndStore(EntryInfo* entryInfo, unsigned accessFlag
             std::string("File: ") + getEntryIDUnlocked() ) );
       }
       else
+      {
          this->numSessionsWrite--;
+         if (!numSessionsWrite)
+            set_inode_write_open(getEntryIDUnlocked(), false);
+      }
    }
 
    // dyn attribs have been updated during close, so we save them here
    storeUpdatedInodeUnlocked(entryInfo);
-
-   safeLock.unlock();
 }
 
 
@@ -1086,9 +1088,7 @@ FileInode* FileInode::createFromInlinedInode(EntryInfo* entryInfo)
  */
 bool FileInode::setAttrData(EntryInfo * entryInfo, int validAttribs, SettableFileAttribs* attribs)
 {
-   bool success = true;
-
-   SafeRWLock safeLock(&rwlock, SafeRWLock_WRITE); // L O C K
+   RWLockGuard safeLock(rwlock, SafeRWLock_WRITE); // L O C K
 
    /* note: modificationTimeSecs and lastAccessTimeSecs are dynamic attribs, so they require
       a special handling by the caller (i.e. to also update chunk files) */
@@ -1135,8 +1135,7 @@ bool FileInode::setAttrData(EntryInfo * entryInfo, int validAttribs, SettableFil
    { // failed to update metadata on disk => restore old values
       statData->setSettableFileAttribs(oldAttribs);
 
-      success = false;
-      goto err_unlock;
+      return false;
    }
 
    // persistent update succeeded
@@ -1155,10 +1154,7 @@ bool FileInode::setAttrData(EntryInfo * entryInfo, int validAttribs, SettableFil
          fileInfoVec[i].getRawDynAttribs()->lastAccessTimeSecs = attribs->lastAccessTimeSecs;
    }
 
-err_unlock:
-   safeLock.unlock(); // U N L O C K
-
-   return success;
+   return true;
 }
 
 /**
@@ -1175,7 +1171,7 @@ std::pair<bool, LockEntryNotifyList> FileInode::flockAppend(EntryLockDetails& lo
 {
    FILEINODE_APPEND_LOCK_QUEUES_CONTAINER(lockQs);
 
-   UniqueRWLock lock(rwlock, SafeRWLock_WRITE);
+   RWLockGuard lock(rwlock, SafeRWLock_WRITE);
 
    return flockEntryUnlocked(lockDetails, &lockQs);
 }
@@ -1192,7 +1188,7 @@ std::pair<bool, LockEntryNotifyList> FileInode::flockEntry(EntryLockDetails& loc
 {
    FILEINODE_ENTRY_LOCK_QUEUES_CONTAINER(lockQs);
 
-   UniqueRWLock lock(rwlock, SafeRWLock_WRITE);
+   RWLockGuard lock(rwlock, SafeRWLock_WRITE);
 
    return flockEntryUnlocked(lockDetails, &lockQs);
 }
@@ -1322,7 +1318,7 @@ void FileInode::flockEntryCancelAllWaiters()
  */
 void FileInode::flockEntryGenericCancelAllWaiters(EntryLockQueuesContainer* lockQs)
 {
-   UniqueRWLock lock(rwlock, SafeRWLock_WRITE);
+   RWLockGuard lock(rwlock, SafeRWLock_WRITE);
 
    lockQs->waitersLockIDs->clear();
    lockQs->waitersExclLock->clear();
@@ -1361,7 +1357,7 @@ LockEntryNotifyList FileInode::flockEntryGenericCancelByClientID(NumNodeID clien
    /* note: this code is in many aspects similar to flockEntryCancelByHandle(), so if you change
     * something here, you probably want to change it there, too. */
 
-   UniqueRWLock lock(rwlock, SafeRWLock_WRITE);
+   RWLockGuard lock(rwlock, SafeRWLock_WRITE);
 
    bool tryNextWaiters = false;
 
@@ -1733,7 +1729,7 @@ std::string FileInode::flockEntryGetAllAsStr()
  */
 std::string FileInode::flockEntryGenericGetAllAsStr(EntryLockQueuesContainer* lockQs)
 {
-   UniqueRWLock lock(rwlock, SafeRWLock_READ);
+   RWLockGuard lock(rwlock, SafeRWLock_READ);
 
    std::ostringstream outStream;
 
@@ -1799,7 +1795,7 @@ std::string FileInode::flockEntryGenericGetAllAsStr(EntryLockQueuesContainer* lo
  */
 std::pair<bool, LockRangeNotifyList> FileInode::flockRange(RangeLockDetails& lockDetails)
 {
-   UniqueRWLock lock(rwlock, SafeRWLock_WRITE);
+   RWLockGuard lock(rwlock, SafeRWLock_WRITE);
 
    return flockRangeUnlocked(lockDetails);
 }
@@ -1905,7 +1901,7 @@ std::pair<bool, LockRangeNotifyList> FileInode::flockRangeUnlocked(RangeLockDeta
  */
 void FileInode::flockRangeCancelAllWaiters()
 {
-   UniqueRWLock lock(rwlock, SafeRWLock_WRITE);
+   RWLockGuard lock(rwlock, SafeRWLock_WRITE);
 
    waitersLockIDsRangeFLock.clear();
    waitersExclRangeFLock.clear();
@@ -1920,7 +1916,7 @@ LockRangeNotifyList FileInode::flockRangeCancelByClientID(NumNodeID clientNumID)
    /* note: this code is in many aspects similar to flockRangeCancelByHandle(), so if you change
     * something here, you probably want to change it there, too. */
 
-   UniqueRWLock lock(rwlock, SafeRWLock_WRITE);
+   RWLockGuard lock(rwlock, SafeRWLock_WRITE);
 
    bool tryNextWaiters = false;
 
@@ -2106,19 +2102,6 @@ bool FileInode::flockRangeCancelByHandle(RangeLockDetails& lockDetails)
    return tryNextWaiters;
 }
 
-
-/**
- * Checks if there is a conflict for the given lock (but does not actually place lock).
- *
- * @param outConflictor the conflicting lock (or of of them) in case we return true.
- * @return true if there is a conflict for the given lock request.
- */
-bool FileInode::flockRangeGetConflictor(RangeLockDetails& lockDetails, RangeLockDetails* outConflictor)
-{
-   UniqueRWLock lock(rwlock, SafeRWLock_READ);
-
-   return flockRangeCheckConflicts(lockDetails, outConflictor);
-}
 
 /**
  * Note: see flockRangeCheckConflictsEx() for comments (this is just the simple version which
@@ -2697,7 +2680,7 @@ LockRangeNotifyList FileInode::flockRangeTryNextWaiters()
  */
 std::string FileInode::flockRangeGetAllAsStr()
 {
-   UniqueRWLock lock(rwlock, SafeRWLock_READ);
+   RWLockGuard lock(rwlock, SafeRWLock_READ);
 
    std::ostringstream outStream;
 
@@ -2764,7 +2747,7 @@ std::string FileInode::flockRangeGetAllAsStr()
  */
 bool FileInode::incDecNumHardLinks(EntryInfo* entryInfo, int value)
 {
-   SafeRWLock safeLock(&rwlock, SafeRWLock_WRITE); // L O C K
+   RWLockGuard safeLock(rwlock, SafeRWLock_WRITE); // L O C K
 
    incDecNumHardlinksUnpersistentUnlocked(value);
 
@@ -2777,8 +2760,6 @@ bool FileInode::incDecNumHardLinks(EntryInfo* entryInfo, int value)
    {  // failed to update metadata on disk => restore old values
       incDecNumHardlinksUnpersistentUnlocked(-value);
    }
-
-   safeLock.unlock(); // U N L O C K
 
    return retVal;
 }
@@ -2840,7 +2821,7 @@ std::tuple<FhgfsOpsErr, std::vector<char>, ssize_t> FileInode::getXAttr(
 
 FhgfsOpsErr FileInode::removeXAttr(EntryInfo* entryInfo, const std::string& xAttrName)
 {
-   UniqueRWLock lock(rwlock, SafeRWLock_WRITE);
+   RWLockGuard lock(rwlock, SafeRWLock_WRITE);
 
    BEEGFS_BUG_ON_DEBUG(isInlined, "inlined file inode cannot access its own xattrs");
 
@@ -2870,7 +2851,7 @@ FhgfsOpsErr FileInode::removeXAttr(EntryInfo* entryInfo, const std::string& xAtt
 FhgfsOpsErr FileInode::setXAttr(EntryInfo* entryInfo, const std::string& xAttrName,
    const CharVector& xAttrValue, int flags)
 {
-   UniqueRWLock lock(rwlock, SafeRWLock_WRITE);
+   RWLockGuard lock(rwlock, SafeRWLock_WRITE);
 
    BEEGFS_BUG_ON_DEBUG(isInlined, "inlined file inode cannot access its own xattrs");
 
@@ -2881,7 +2862,7 @@ FhgfsOpsErr FileInode::setXAttr(EntryInfo* entryInfo, const std::string& xAttrNa
    std::string metaFilename = MetaStorageTk::getMetaInodePath(inodesPath->str(),
       inodeDiskData.getEntryID());
 
-   FhgfsOpsErr result = XAttrTk::setUserXAttr(metaFilename, xAttrName, &xAttrValue[0],
+   FhgfsOpsErr result = XAttrTk::setUserXAttr(metaFilename, xAttrName, xAttrValue.data(),
          xAttrValue.size(), flags);
 
    if (result == FhgfsOpsErr_SUCCESS)
@@ -3046,5 +3027,8 @@ FhgfsOpsErr FileInode::checkAccessAndOpen(unsigned accessFlags, bool bypassAcces
 
    // Access allowed - increment session counter
    incNumSessionsUnlocked(accessFlags);
+   if (!(accessFlags & OPENFILE_ACCESS_READ) && numSessionsWrite == 1)
+      set_inode_write_open(getEntryIDUnlocked(), true);
+
    return FhgfsOpsErr_SUCCESS;
 }

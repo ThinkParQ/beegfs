@@ -12,9 +12,9 @@ static inline void RemoveNodeMsgEx_initFromNodeData(RemoveNodeMsgEx* this,
    NumNodeID nodeNumID, NodeType nodeType);
 
 // virtual functions
-extern void RemoveNodeMsgEx_serializePayload(NetMessage* this, SerializeCtx* ctx);
-extern bool RemoveNodeMsgEx_deserializePayload(NetMessage* this, DeserializeCtx* ctx);
-extern bool __RemoveNodeMsgEx_processIncoming(NetMessage* this, struct App* app,
+void RemoveNodeMsgEx_serializePayload(NetMessage* this, SerializeCtx* ctx);
+bool RemoveNodeMsgEx_deserializePayload(NetMessage* this, DeserializeCtx* ctx);
+bool __RemoveNodeMsgEx_processIncoming(NetMessage* this, struct App* app,
    struct sockaddr_in6* fromAddr, struct Socket* sock, char* respBuf, size_t bufLen);
 
 // getters & setters

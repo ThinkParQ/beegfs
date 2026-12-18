@@ -63,7 +63,7 @@ std::tuple<FhgfsOpsErr, std::vector<char>, ssize_t> getXAttr(const std::string& 
 {
    std::vector<char> result(maxSize, 0);
 
-   ssize_t size = getxattr(path.c_str(), name.c_str(), &result.front(), result.size());
+   ssize_t size = getxattr(path.c_str(), name.c_str(), result.data(), result.size());
 
    if (size >= 0)
    {

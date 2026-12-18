@@ -15,7 +15,7 @@ void App::run()
 {
    try
    {
-      cfg = boost::make_unique<Config>(argc,argv);
+      cfg = std::make_unique<Config>(argc,argv);
       runNormal();
       appResult = AppCode::NO_ERROR;
    }
@@ -122,17 +122,17 @@ void App::initDataObjects()
    this->netFilter = loadNetworkList(cfg->getConnNetFilterFile());
    this->tcpOnlyFilter = loadNetworkList(cfg->getConnTcpOnlyFilterFile());
 
-   netMessageFactory = boost::make_unique<NetMessageFactory>();
-   workQueue = boost::make_unique<MultiWorkQueue>();
+   netMessageFactory = std::make_unique<NetMessageFactory>();
+   workQueue = std::make_unique<MultiWorkQueue>();
 
-   targetMapper = boost::make_unique<TargetMapper>();
+   targetMapper = std::make_unique<TargetMapper>();
 
-   metaNodes = boost::make_unique<NodeStoreMetaEx>();
-   storageNodes = boost::make_unique<NodeStoreStorageEx>();
-   mgmtNodes = boost::make_unique<NodeStoreMgmtEx>();
+   metaNodes = std::make_unique<NodeStoreMetaEx>();
+   storageNodes = std::make_unique<NodeStoreStorageEx>();
+   mgmtNodes = std::make_unique<NodeStoreMgmtEx>();
 
-   metaBuddyGroupMapper = boost::make_unique<MirrorBuddyGroupMapper>();
-   storageBuddyGroupMapper = boost::make_unique<MirrorBuddyGroupMapper>();
+   metaBuddyGroupMapper = std::make_unique<MirrorBuddyGroupMapper>();
+   storageBuddyGroupMapper = std::make_unique<MirrorBuddyGroupMapper>();
 
 
    if (cfg->getDbType() == Config::DbTypes::CASSANDRA)
@@ -144,7 +144,7 @@ void App::initDataObjects()
       cassandraConfig.maxInsertsPerBatch = cfg->getCassandraMaxInsertsPerBatch();
       cassandraConfig.TTLSecs = cfg->getCassandraTTLSecs();
 
-      tsdb = boost::make_unique<Cassandra>(std::move(cassandraConfig));
+      tsdb = std::make_unique<Cassandra>(std::move(cassandraConfig));
    }
    else // Config::DbTypes::INFLUXDB OR Config::DbTypes::INFLUXDB2
    {
@@ -170,15 +170,15 @@ void App::initDataObjects()
          influxdbConfig.password = cfg->getDbAuthPassword();
          influxdbConfig.dbVersion = INFLUXDB;
       }
-      tsdb = boost::make_unique<InfluxDB>(std::move(influxdbConfig));
+      tsdb = std::make_unique<InfluxDB>(std::move(influxdbConfig));
    }
 }
 
 void App::initComponents()
 {
-   nodeListRequestor = boost::make_unique<NodeListRequestor>(this);
-   statsCollector = boost::make_unique<StatsCollector>(this);
-   cleanUp = boost::make_unique<CleanUp>(this);
+   nodeListRequestor = std::make_unique<NodeListRequestor>(this);
+   statsCollector = std::make_unique<StatsCollector>(this);
+   cleanUp = std::make_unique<CleanUp>(this);
 }
 
 void App::startComponents()
@@ -221,7 +221,7 @@ void App::initWorkers()
 
    for (unsigned i=0; i < numWorkers; i++)
    {
-      auto worker = boost::make_unique<Worker>("Worker" + StringTk::intToStr(i+1),
+      auto worker = std::make_unique<Worker>("Worker" + StringTk::intToStr(i+1),
             workQueue.get(), QueueWorkType_INDIRECT);
 
       worker->setBufLens(workersBufSize, workersBufSize);
@@ -230,7 +230,7 @@ void App::initWorkers()
 
    for (unsigned i=0; i < numDirectWorkers; i++)
    {
-      auto worker = boost::make_unique<Worker>("DirectWorker" + StringTk::intToStr(i+1),
+      auto worker = std::make_unique<Worker>("DirectWorker" + StringTk::intToStr(i+1),
             workQueue.get(), QueueWorkType_DIRECT);
 
       worker->setBufLens(workersBufSize, workersBufSize);

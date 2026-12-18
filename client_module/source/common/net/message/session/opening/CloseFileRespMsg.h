@@ -1,7 +1,7 @@
 #ifndef CLOSEFILERESPMSG_H_
 #define CLOSEFILERESPMSG_H_
 
-#include <common/net/message/SimpleIntMsg.h>
+#include <common/net/message/PostOpIntMsg.h>
 
 
 struct CloseFileRespMsg;
@@ -14,18 +14,18 @@ static inline int CloseFileRespMsg_getValue(CloseFileRespMsg* this);
 
 struct CloseFileRespMsg
 {
-   SimpleIntMsg simpleIntMsg;
+   PostOpIntMsg postOpIntMsg;
 };
 
 
 void CloseFileRespMsg_init(CloseFileRespMsg* this)
 {
-   SimpleIntMsg_init( (SimpleIntMsg*)this, NETMSGTYPE_CloseFileResp);
+   PostOpIntMsg_init( (PostOpIntMsg*)this, NETMSGTYPE_CloseFileResp);
 }
 
 int CloseFileRespMsg_getValue(CloseFileRespMsg* this)
 {
-   return SimpleIntMsg_getValue( (SimpleIntMsg*)this);
+   return PostOpIntMsg_getValue( (PostOpIntMsg*)this);
 }
 
 

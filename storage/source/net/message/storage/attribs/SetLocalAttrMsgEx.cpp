@@ -2,7 +2,6 @@
 #include <common/net/message/storage/attribs/SetLocalAttrRespMsg.h>
 #include <common/storage/StorageDefinitions.h>
 #include <common/toolkit/MessagingTk.h>
-#include <net/msghelpers/MsgHelperIO.h>
 #include <program/Program.h>
 #include <toolkit/StorageTkEx.h>
 #include "SetLocalAttrMsgEx.h"
@@ -11,6 +10,9 @@
 
 #include <boost/lexical_cast.hpp>
 
+// positions in struct timeval and struct timespec
+static constexpr uint8_t Helper_ATIME_POS = 0;
+static constexpr uint8_t Helper_MTIME_POS = 1;
 
 bool SetLocalAttrMsgEx::processIncoming(ResponseContext& ctx)
 {
@@ -100,19 +102,19 @@ bool SetLocalAttrMsgEx::processIncoming(ResponseContext& ctx)
 
       if (validAttribs & SETATTR_CHANGE_LASTACCESSTIME)
       {
-         times[MsgHelperIO_ATIME_POS].tv_sec  = attribs->lastAccessTimeSecs;
-         times[MsgHelperIO_ATIME_POS].tv_nsec = 0;
+         times[Helper_ATIME_POS].tv_sec  = attribs->lastAccessTimeSecs;
+         times[Helper_ATIME_POS].tv_nsec = 0;
       }
       else
-         times[MsgHelperIO_ATIME_POS].tv_nsec  = UTIME_OMIT;
+         times[Helper_ATIME_POS].tv_nsec  = UTIME_OMIT;
 
       if (validAttribs & SETATTR_CHANGE_MODIFICATIONTIME)
       {
-         times[MsgHelperIO_MTIME_POS].tv_sec  = attribs->modificationTimeSecs;
-         times[MsgHelperIO_MTIME_POS].tv_nsec = 0;
+         times[Helper_MTIME_POS].tv_sec  = attribs->modificationTimeSecs;
+         times[Helper_MTIME_POS].tv_nsec = 0;
       }
       else
-         times[MsgHelperIO_MTIME_POS].tv_nsec = UTIME_OMIT;
+         times[Helper_MTIME_POS].tv_nsec = UTIME_OMIT;
 
       // generate path to chunk file...
 
@@ -129,7 +131,7 @@ bool SetLocalAttrMsgEx::processIncoming(ResponseContext& ctx)
       uint64_t storageVersion = Program::getApp()->getSyncedStoragePaths()->lockPath(getEntryID(),
          targetID);
 
-      int utimeRes = MsgHelperIO::utimensat(targetFD, pathStr.c_str(), times, 0);
+      int utimeRes = ::utimensat(targetFD, pathStr.c_str(), times, 0);
 
       if (utimeRes == 0)
       {

@@ -24,10 +24,11 @@ class StringTk
       static int strToInt(const char* s);
       static unsigned strToUInt(const char* s);
       static unsigned strHexToUInt(const char* s);
-      static unsigned strOctalToUInt(const char* s);
       static int64_t strToInt64(const char* s);
       static uint64_t strToUInt64(const char* s);
       static bool strToBool(const char* s);
+      static std::string strToUpper(std::string s);
+      static std::string strToLower(std::string s);
       static std::string intToStr(int a);
       static std::string uintToStr(unsigned a);
       static std::string uintToHexStr(unsigned a);
@@ -37,7 +38,6 @@ class StringTk
       static std::string uint64ToStr(uint64_t a);
       static std::string doubleToStr(double a);
       static std::string doubleToStr(double a, int precision);
-      static std::string timespanToStr(int64_t timespan_seconds);
 
       static std::string uint16VecToStr(const UInt16Vector* vec);
       static void strToUint16Vec(std::string& s, UInt16Vector* outVec);
@@ -60,11 +60,6 @@ class StringTk
       static unsigned strToUInt(const std::string s)
       {
          return strToUInt(s.c_str() );
-      }
-
-      static unsigned strOctalToUInt(const std::string s)
-      {
-         return strOctalToUInt(s.c_str() );
       }
 
       static unsigned strHexToUInt(const std::string s)
@@ -157,53 +152,6 @@ class StringTk
             }
             return os.str();
          }
-      }
-      
-      /*
-       * creates a delimiter-seperated list from an input container of elements and sptils lines if
-       * longer than maxLineLength
-       *
-       * @param delimiter a char to be used as delimiter
-       * @param elements the input container
-       * @param maxLineLength
-       * @return a vector of string representing lines (at least one element with an empty line is
-       * contained if input was empty)
-       */
-      template<typename Container>
-      static StringVector implodeMultiLine(const Container& elements, char delimiter,
-                                           unsigned maxLineLength)
-      {
-         StringVector result;
-         std::string line;
-         
-         // add first element
-         auto iter = elements.begin();
-         if (iter != elements.end())
-         {
-            std::stringstream elementStr;
-            elementStr << *iter;
-            line += elementStr.str();
-            ++iter;
-         }
-         
-         for ( ; iter != elements.end();  iter++)
-         {
-            line += delimiter;
-            
-            std::stringstream elementStr;
-            elementStr << *iter;
-            
-            if (line.length() + elementStr.tellp() + 1 > maxLineLength)
-            {
-               result.push_back(line);
-               line.clear();
-            }
-            
-            line += elementStr.str();
-         }
-         
-         result.push_back(line);
-         return result;
       }
 };
 

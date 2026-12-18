@@ -21,13 +21,6 @@ InodeDirStore::InodeDirStore()
    this->refCacheAsyncLimit = refCacheSyncLimit - (refCacheSyncLimit/2);
 }
 
-bool InodeDirStore::dirInodeInStoreUnlocked(const std::string& dirID)
-{
-   DirectoryMapIter iter = this->dirs.find(dirID);
-   return iter != this->dirs.end();
-}
-
-
 /**
  * Note: remember to call releaseDir()
  * 
@@ -97,9 +90,28 @@ DirInode* InodeDirStore::referenceDirInode(const std::string& dirID, bool isBudd
 
 /**
  * Release reduce the refcounter of an DirInode here
+ *
+ * Note: the write lock is only needed when a release drops the refcount to zero, because that
+ * is what erases the entry from the map.
+ * If the dir is in refCache and we hold the read lock, the refcount cannot drop to zero: being
+ * in refCache means cacheAddUnlocked would already have added an extra reference, and that one
+ * is only released under the write lock (cacheRemoveUnlocked, cacheRemoveAllUnlocked,
+ * cacheSweepUnlocked), which the read lock keeps out.
  */
 void InodeDirStore::releaseDir(const std::string& dirID)
 {
+   {
+      RWLockGuard lock(this->rwlock, SafeRWLock_READ);
+
+      DirectoryMapIter iter = this->dirs.find(dirID);
+      if (likely(iter != this->dirs.end() && refCache.find(dirID) != refCache.end() ) )
+      { // cached => refCount cannot reach zero here => nothing to erase
+         iter->second->release();
+         return;
+      }
+   }
+
+   // not cached => this release might drop the last reference
    RWLockGuard lock(this->rwlock, SafeRWLock_WRITE);
    releaseDirUnlocked(dirID);
 }
@@ -127,7 +139,6 @@ void InodeDirStore::releaseDirUnlocked(const std::string& dirID)
             {
                LOG(GENERAL, ERR, "Bug: Refusing to release the directory, "
                      "its fileStore still has references!", dirID);
-
                dirRefer->reference();
             }
             else
@@ -342,7 +353,7 @@ FhgfsOpsErr InodeDirStore::setAttr(const std::string& dirID, bool isBuddyMirrore
 
 void InodeDirStore::invalidateMirroredDirInodes()
 {
-   UniqueRWLock lock(rwlock, SafeRWLock_WRITE);
+   RWLockGuard lock(rwlock, SafeRWLock_WRITE);
 
    for (auto it = dirs.begin(); it != dirs.end(); ++it)
    {

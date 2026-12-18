@@ -1,6 +1,6 @@
 #pragma once
 
-#include <common/toolkit/ObjectReferencer.h>
+#include <common/toolkit/AtomicObjectReferencer.h>
 #include <common/Common.h>
 #include <common/threading/Mutex.h>
 #include <common/toolkit/MetadataTk.h>
@@ -10,7 +10,7 @@
 #include "FileInode.h"
 
 
-typedef ObjectReferencer<FileInode*> FileInodeReferencer;
+typedef AtomicObjectReferencer<FileInode*> FileInodeReferencer;
 typedef std::map<std::string, FileInodeReferencer*> InodeMap;
 typedef InodeMap::iterator InodeMapIter;
 typedef InodeMap::const_iterator InodeMapCIter;
@@ -39,7 +39,6 @@ class InodeFileStore
       FileInode* referenceLoadedFile(const std::string& entryID);
       bool releaseFileInode(FileInode* inode);
       FhgfsOpsErr unlinkFileInode(EntryInfo* entryInfo, std::unique_ptr<FileInode>* outInode);
-      void unlinkAllFiles();
 
       FhgfsOpsErr moveRemoteBegin(EntryInfo* entryInfo, char* buf, size_t bufLen,
          size_t* outUsedBufLen);

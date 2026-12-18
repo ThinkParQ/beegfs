@@ -15,18 +15,18 @@
 struct NoAllocBufferStore;
 typedef struct NoAllocBufferStore NoAllocBufferStore;
 
-extern __must_check bool NoAllocBufferStore_init(NoAllocBufferStore* this, size_t numBufs,
+__must_check bool NoAllocBufferStore_init(NoAllocBufferStore* this, size_t numBufs,
    size_t bufSize);
-extern NoAllocBufferStore* NoAllocBufferStore_construct(size_t numBufs, size_t bufSize);
-extern void NoAllocBufferStore_uninit(NoAllocBufferStore* this);
-extern void NoAllocBufferStore_destruct(NoAllocBufferStore* this);
+NoAllocBufferStore* NoAllocBufferStore_construct(size_t numBufs, size_t bufSize);
+void NoAllocBufferStore_uninit(NoAllocBufferStore* this);
+void NoAllocBufferStore_destruct(NoAllocBufferStore* this);
 
-extern char* NoAllocBufferStore_waitForBuf(NoAllocBufferStore* this);
-extern char* NoAllocBufferStore_instantBuf(NoAllocBufferStore* this);
-extern void NoAllocBufferStore_addBuf(NoAllocBufferStore* this, char* buf);
+char* NoAllocBufferStore_waitForBuf(NoAllocBufferStore* this);
+char* NoAllocBufferStore_instantBuf(NoAllocBufferStore* this);
+void NoAllocBufferStore_addBuf(NoAllocBufferStore* this, char* buf);
 
 // getters & setters
-extern size_t NoAllocBufferStore_getNumAvailable(NoAllocBufferStore* this);
-extern size_t NoAllocBufferStore_getBufSize(NoAllocBufferStore* this);
+size_t NoAllocBufferStore_getNumAvailable(NoAllocBufferStore* this);
+size_t NoAllocBufferStore_getBufSize(NoAllocBufferStore* this);
 
 #endif /*NOALLOCBUFFERSTORE_H_*/

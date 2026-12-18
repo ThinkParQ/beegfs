@@ -1,8 +1,6 @@
 #ifndef CURSOR_H_
 #define CURSOR_H_
 
-#include <boost/make_shared.hpp>
-#include <boost/shared_ptr.hpp>
 
 template<typename Obj>
 class Cursor
@@ -46,7 +44,7 @@ class Cursor
    public:
       template<typename Inner>
       explicit Cursor(Inner inner)
-         : source(boost::make_shared<Source<Inner> >(inner) )
+         : source(std::make_shared<Source<Inner> >(inner) )
       {
       }
 
@@ -61,7 +59,7 @@ class Cursor
       }
 
    private:
-      boost::shared_ptr<SourceBase> source;
+      std::shared_ptr<SourceBase> source;
 };
 
 #endif

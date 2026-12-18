@@ -18,6 +18,7 @@
 #include <common/toolkit/MessagingTk.h>
 #include <common/toolkit/MetadataTk.h>
 #include <components/FileEventLogger.h>
+#include <components/InvalWatch.h>
 #include <components/ModificationEventFlusher.h>
 #include <net/msghelpers/MsgHelperUnlink.h>
 #include <net/msghelpers/MsgHelperXAttr.h>
@@ -25,8 +26,6 @@
 #include <program/Program.h>
 #include <session/EntryLock.h>
 #include "RenameV2MsgEx.h"
-
-#include <boost/scoped_array.hpp>
 
 namespace {
 struct DirHandle {
@@ -257,7 +256,7 @@ std::unique_ptr<MirroredMessageResponseState> RenameV2MsgEx::executeLocally(Resp
       getFromDirInfo()->getIsBuddyMirrored(), true);
 
    if (unlikely(!fromParent))
-      return boost::make_unique<ResponseState>(FhgfsOpsErr_PATHNOTEXISTS);
+      return std::make_unique<ResponseState>(FhgfsOpsErr_PATHNOTEXISTS);
 
    std::string unlinkedEntryID;     // ID of potential overwritten destination file for cleanup
    EntryInfo srcEntryInfo;          // EntryInfo of source file/directory being renamed
@@ -320,7 +319,38 @@ std::unique_ptr<MirroredMessageResponseState> RenameV2MsgEx::executeLocally(Resp
       }
    }
 
-   return boost::make_unique<ResponseState>(renameRes);
+   if (!isSecondary && renameRes == FhgfsOpsErr_SUCCESS)
+   {
+      invalidate_dentry_by_parent_entryid(getFromDirInfo()->getEntryID(), getOldName());
+      invalidate_dentry_by_parent_entryid(getToDirInfo()->getEntryID(),   getNewName());
+   }
+
+   auto response = std::make_unique<ResponseState>(renameRes);
+
+   // the directories' post-op attributes so the client doesn't refetch them; the target directory
+   // only if it is on this meta (or buddy group) too
+   if (!isSecondary && renameRes == FhgfsOpsErr_SUCCESS
+         && isMsgHeaderCompatFeatureFlagSet(RENAMEMSG_COMPAT_FLAG_POSTOPSTAT) )
+   {
+      CacheObjectMetadata cacheMeta;
+      StatData statData;
+      const NumNodeID localOwnerID = isMirrored()
+         ? NumNodeID(app->getMetaBuddyGroupMapper()->getLocalGroupID() )
+         : app->getLocalNode().getNumID();
+
+      if (MsgHelperStat::postOpStat(ctx, getFromDirInfo(), getMsgHeaderUserID(), cacheMeta,
+            statData) )
+         response->setPostOpStat(cacheMeta, statData);
+
+      if (getToDirInfo()->getEntryID() != getFromDirInfo()->getEntryID()
+            && getToDirInfo()->getIsBuddyMirrored() == isMirrored()
+            && getToDirInfo()->getOwnerNodeID() == localOwnerID
+            && MsgHelperStat::postOpStat(ctx, getToDirInfo(), getMsgHeaderUserID(), cacheMeta,
+               statData) )
+         response->setToDirPostOpStat(cacheMeta, statData);
+   }
+
+   return response;
 }
 
 FhgfsOpsErr RenameV2MsgEx::movingPerform(DirInode& fromParent, const std::string& oldName,
@@ -392,7 +422,7 @@ FhgfsOpsErr RenameV2MsgEx::renameDir(DirInode& fromParent, const std::string& ol
    else
    {
       // prepare local part of the move operation
-      boost::scoped_array<char> serialBuf(new char[META_SERBUF_SIZE]);
+      auto serialBuf = std::make_unique<char[]>(META_SERBUF_SIZE);
       Serializer ser(serialBuf.get(), META_SERBUF_SIZE);
 
       /* Put all meta data of this dentry into the given buffer. The buffer then will be
@@ -455,6 +485,26 @@ FhgfsOpsErr RenameV2MsgEx::renameFile(DirInode& fromParent, const std::string& o
 
    // when we are here we verified the file to be renamed is really a file
 
+   // Rename moves only the dentry, not a non-inlined inode. The dentry retains the
+   // inode's ownerNodeID but previously took its mirrorFlag from the destination
+   // directory. If the file's and destination directory's mirror states differ,
+   // the ownerNodeID is interpreted in the wrong number space (a node ID as a
+   // buddy-group ID or vice versa), making the file unreachable even though
+   // rename() reports success. Reject such renames with an error that the client
+   // maps to EXDEV, allowing mv to fall back to copy+unlink.
+   //
+   // Note: Inlined inodes are safe to rename across mirror boundaries because
+   // their owner is recomputed based on the destination directory's mirror state.
+   if (!fromFileInfo.getIsInlined()
+         && fromFileInfo.getIsBuddyMirrored() != toDirInfo->getIsBuddyMirrored())
+   {
+      // expected refusal (client turns error into EXDEV), so log at debug, not error
+      LogContext(logContext).log(Log_DEBUG, "Refusing rename of a file with a non-inlined inode across "
+         "the metadata mirror boundary. FileName: " + oldName + "; SourceDirID: " + fromParent.getID() +
+         "; TargetDirID: " + toDirInfo->getEntryID());
+      return FhgfsOpsErr_SPLITMIRRORSTATE;
+   }
+
    if (fromParent.getIsBuddyMirrored() && hasFlag(NetMessageHeader::Flag_BuddyMirrorSecond))
    {
       retVal = FhgfsOpsErr_SUCCESS;
@@ -462,7 +512,7 @@ FhgfsOpsErr RenameV2MsgEx::renameFile(DirInode& fromParent, const std::string& o
    else
    {
       // the buffer is used to transfer all data of the dir-entry
-      boost::scoped_array<char> serialBuf(new char[META_SERBUF_SIZE]);
+      auto serialBuf = std::make_unique<char[]>(META_SERBUF_SIZE);
       size_t usedSerialBufLen;
 
       retVal = metaStore->moveRemoteFileBegin(

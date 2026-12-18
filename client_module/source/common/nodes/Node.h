@@ -37,13 +37,13 @@ struct Node_InitParams
    NicAddressList* localRdmaNicList;
 };
 
-extern void Node_init(Node* this, Node_InitParams const *params);
-extern Node* Node_construct(Node_InitParams const *params);
-extern void Node_uninit(Node* this);
-extern void __Node_destruct(Node* this);
+void Node_init(Node* this, Node_InitParams const *params);
+Node* Node_construct(Node_InitParams const *params);
+void Node_uninit(Node* this);
+void __Node_destruct(Node* this);
 
-extern void Node_updateLastHeartbeatT(Node* this);
-extern bool Node_updateInterfaces(Node* this, unsigned short portUDP, unsigned short portTCP,
+void Node_updateLastHeartbeatT(Node* this);
+bool Node_updateInterfaces(Node* this, unsigned short portUDP, unsigned short portTCP,
    NicAddressList* nicList);
 
 /**
@@ -77,7 +77,7 @@ typedef struct NodeString {
 * IMPORTANT: With the shift from string IDs to aliases in b8.0, aliases may be updated dynamically.
  * Callers MUST use this function to access the alias.
  */
-extern void Node_copyAliasWithTypeStr(Node *this, NodeString *outStr);
+void Node_copyAliasWithTypeStr(Node *this, NodeString *outStr);
 /**
  * Node_copyAlias gets a copy of the node's alias (formerly known as a string ID).
  *
@@ -88,10 +88,10 @@ extern void Node_copyAliasWithTypeStr(Node *this, NodeString *outStr);
  * IMPORTANT: With the shift from string IDs to aliases in b8.0, aliases may be updated dynamically.
  * Callers MUST use this function to access the alias.
  */
-extern void Node_copyAlias(Node *this, NodeString *outStr);
+void Node_copyAlias(Node *this, NodeString *outStr);
 
 // static
-extern const char* Node_nodeTypeToStr(NodeType nodeType);
+const char* Node_nodeTypeToStr(NodeType nodeType);
 
 // getters & setters
 
@@ -105,7 +105,7 @@ extern const char* Node_nodeTypeToStr(NodeType nodeType);
  * @param alias is the alias to set. Copies the alias and does not take ownership of it. The caller
  * is responsible for freeing the alias when appropriate.
  */
-extern bool Node_setAliasAndTypeStr(Node* this, const char *alias);
+bool Node_setAliasAndTypeStr(Node* this, const char *alias);
 static inline NumNodeID Node_getNumID(Node* this);
 static inline void Node_setNumID(Node* this, const NumNodeID numID);
 static inline void Node_cloneNicList(Node* this, NicAddressList* nicList);

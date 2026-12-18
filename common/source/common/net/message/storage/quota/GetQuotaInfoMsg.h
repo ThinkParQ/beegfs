@@ -31,7 +31,6 @@ class GetQuotaInfoMsg: public NetMessageSerdes<GetQuotaInfoMsg>
       GetQuotaInfoMsg(QuotaDataType type, StoragePoolId storagePoolId) :
          BaseType(NETMSGTYPE_GetQuotaInfo),
          type(type),
-         targetSelection(GETQUOTACONFIG_ALL_TARGETS_ONE_REQUEST),
          targetNumID(0),
          storagePoolId(storagePoolId)  { }
 
@@ -45,6 +44,9 @@ class GetQuotaInfoMsg: public NetMessageSerdes<GetQuotaInfoMsg>
       template<typename This, typename Ctx>
       static void serialize(This obj, Ctx& ctx)
       {
+         // We always do one request per target. The other selection modes were already unused before.
+         uint32_t unusedTargetSelection = GETQUOTACONFIG_ALL_TARGETS_ONE_REQUEST_PER_TARGET;
+
          ctx
             % obj->queryType
             % obj->type;
@@ -61,7 +63,7 @@ class GetQuotaInfoMsg: public NetMessageSerdes<GetQuotaInfoMsg>
             ctx % obj->idRangeStart;
 
          ctx
-            % obj->targetSelection
+            % unusedTargetSelection
             % obj->targetNumID
             % obj->storagePoolId;
       }
@@ -72,7 +74,6 @@ class GetQuotaInfoMsg: public NetMessageSerdes<GetQuotaInfoMsg>
       uint32_t idRangeStart;
       uint32_t idRangeEnd;
       UIntList idList;
-      uint32_t targetSelection;
       uint16_t targetNumID;
       StoragePoolId storagePoolId;
 
@@ -103,9 +104,9 @@ class GetQuotaInfoMsg: public NetMessageSerdes<GetQuotaInfoMsg>
          return this->idRangeStart;
       }
 
-      UIntList* getIDList()
+      const UIntList& getIDList() const
       {
-         return &this->idList;
+         return this->idList;
       }
 
       void setQueryType(QuotaQueryType queryType)
@@ -131,32 +132,9 @@ class GetQuotaInfoMsg: public NetMessageSerdes<GetQuotaInfoMsg>
          return this->targetNumID;
       }
 
-      unsigned getTargetSelection() const
-      {
-         return this->targetSelection;
-      }
-
       StoragePoolId getStoragePoolId() const
       {
          return storagePoolId;
-      }
-
-      void setTargetSelectionSingleTarget(uint16_t newTargetNumID)
-      {
-         this->targetNumID = newTargetNumID;
-         this->targetSelection = GETQUOTACONFIG_SINGLE_TARGET;
-      }
-
-      void setTargetSelectionAllTargetsOneRequestPerTarget(uint16_t newTargetNumID)
-      {
-         this->targetNumID = newTargetNumID;
-         this->targetSelection = GETQUOTACONFIG_ALL_TARGETS_ONE_REQUEST_PER_TARGET;
-      }
-
-      void setTargetSelectionAllTargetsOneRequestForAllTargets()
-      {
-         this->targetNumID = 0;
-         this->targetSelection = GETQUOTACONFIG_ALL_TARGETS_ONE_REQUEST;
       }
 };
 

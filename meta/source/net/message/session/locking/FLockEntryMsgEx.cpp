@@ -133,7 +133,7 @@ cleanup_session:
 
    LOG_DBG(GENERAL, SPAM, "", getClientNumID(), clientResult);
 
-   return boost::make_unique<ResponseState>(clientResult);
+   return std::make_unique<ResponseState>(clientResult);
 }
 
 void FLockEntryMsgEx::forwardToSecondary(ResponseContext& ctx)

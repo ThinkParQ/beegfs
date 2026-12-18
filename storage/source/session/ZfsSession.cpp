@@ -1,9 +1,114 @@
-#include <toolkit/QuotaTk.h>
+#include <common/app/log/Logger.h>
 #include <program/Program.h>
-#include "ZfsSession.h"
-
 #include <dlfcn.h>
 
+#include "ZfsSession.h"
+
+static bool checkDlsymError(const char* name) {
+   const char* error = dlerror();
+   if(error != nullptr) {
+      LOG(QUOTA, ERR, "Resolving function address via dlsym() failed", name, error);
+      return false;
+   }
+
+   return true;
+}
+
+void LibZfsDlCloser::operator()(void* handle) const {
+   if(handle && dlclose(handle))
+      LOG(QUOTA, ERR, "Closing libzfs via dlclose() failed", dlerror());
+}
+
+static const LibZfs openLibZfs() {
+   LibZfs libzfs {};
+
+   // Disable ZFS quota support if set by config - this prevents loading the library
+   if(Program::getApp()->getConfig()->getQuotaDisableZfsSupport() )
+   {
+      LOG(QUOTA, NOTICE, "ZFS quota support is disabled via quotaDisableZfsSupport.");
+      return libzfs;
+   }
+
+   // Try to load libzfs from these sonames in order - we don't know which version is present, but
+   // need at least OpenZFS 2.0 to properly work. We add some bigger numbers preventive for future
+   // versions. The last fallback is the dev-package symlink which requires the dev/devel package to
+   // be installed (the old behavior).
+   const char* LIB_NAMES[] = {
+      "libzfs.so.10",
+      "libzfs.so.9",
+      "libzfs.so.8",
+      "libzfs.so.7", // >= 2.4
+      "libzfs.so.6", // >= 2.2
+      "libzfs.so.4", // >= 2.0
+      "libzfs.so",
+   };
+
+   // If the open succeeds, libzfs.dl owns the pointer and frees the resource via the unique_ptrs
+   // custom deleter when dropped.
+   for(auto name : LIB_NAMES) {
+      libzfs.dl.reset(dlopen(name, RTLD_LAZY));
+      if(libzfs.dl)
+         break;
+   }
+
+   if(!libzfs.dl) {
+      LOG(GENERAL, ERR, "Loading libzfs via dlopen() failed. Please make sure the ZFS runtime "
+         "library (libzfs) is installed.", ("error", dlerror()));
+      return libzfs;
+   }
+
+   void* const dl = libzfs.dl.get();
+
+   // clear any stale error from skipped SONAME candidates so the dlsym checks below see only their own
+   dlerror();
+
+   libzfs.libzfs_init = (void* (*)()) dlsym(dl, "libzfs_init");
+   if(!checkDlsymError("libzfs_init"))
+      return LibZfs {};
+
+   libzfs.libzfs_fini = (void (*)(void*)) dlsym(dl, "libzfs_fini");
+   if(!checkDlsymError("libzfs_fini"))
+      return LibZfs {};
+
+   libzfs.libzfs_error_description = (char* (*)(void*)) dlsym(dl, "libzfs_error_description");
+   if(!checkDlsymError("libzfs_error_description"))
+      return LibZfs {};
+
+   libzfs.libzfs_error_action = (char* (*)(void*)) dlsym(dl, "libzfs_error_action");
+   if(!checkDlsymError("libzfs_error_action"))
+      return LibZfs {};
+
+   libzfs.zfs_open = (void* (*)(void*, const char*, int)) dlsym(dl, "zfs_open");
+   if(!checkDlsymError("zfs_open"))
+      return LibZfs {};
+
+   libzfs.zfs_close = (void (*)(void*)) dlsym(dl, "zfs_close");
+   if(!checkDlsymError("zfs_close"))
+      return LibZfs {};
+
+   libzfs.zfs_prop_get_userquota_int = (int (*)(void*, const char*, uint64_t*)) dlsym(dl, "zfs_prop_get_userquota_int");
+   if(!checkDlsymError("zfs_prop_get_userquota_int"))
+      return LibZfs {};
+
+   // Used by quota ID enumeration. Present in every libzfs we support (since ZFSonLinux 0.6.0), but
+   // kept as a checked pointer so a genuinely ancient libzfs fails cleanly instead of null-derefing.
+   libzfs.zfs_userspace = (int (*)(void*, int, ZfsUserspaceCb, void*)) dlsym(dl, "zfs_userspace");
+   if(!checkDlsymError("zfs_userspace"))
+      LOG(QUOTA, ERR, "zfs_userspace is unavailable (libzfs older than any supported version); ZFS quota ID enumeration will not work.");
+
+   libzfs.isAvailable = true;
+
+   return libzfs;
+}
+
+// Return the zfs library struct
+// This uses a local singleton which is guaranteed to be instanced only once, thus is thread safe.
+// openLibZfs() logs the specific cause (disabled by config / dlopen failure / missing symbol) exactly
+// once during init; callers must check isAvailable (and zfs_userspace) before using it.
+const LibZfs& LibZfs::get() {
+   static const LibZfs instance = openLibZfs();
+   return instance;
+}
 
 
 /**
@@ -13,102 +118,48 @@
  */
 ZfsSession::ZfsSession()
 {
-   this->dlOpenHandleLibZfs = NULL;
    this->libZfsHandle = NULL;
-   this->zfs_open = NULL;
-   this->zfs_prop_get_userquota_int = NULL;
-   this->libzfs_error_description = NULL;
-   this->libzfs_error_action = NULL;
-
    this->isValid = false;
 }
 
-/**
- * destructor
- */
 ZfsSession::~ZfsSession()
 {
-   QuotaTk::uninitLibZfs(this->dlOpenHandleLibZfs, this->libZfsHandle);
+   if(!this->libZfsHandle)
+      return;
+
+   const LibZfs& lib = LibZfs::get();
+
+   for(const auto& el : poolHandles)
+      lib.zfs_close(el.second);
+
+   lib.libzfs_fini(this->libZfsHandle);
 }
 
 /**
- * initialize the ZfsSession, sets the valid flag if all zfs handels and function pointers are
- * successful created
+ * initialize the ZfsSession by creating a per-session libzfs handle from the process-wide libzfs
+ * (function pointers come from LibZfs::get()). Sets the valid flag on success.
  *
- * @param dlOpenHandleLib the handle from dlopen to the libzfs
- * @return true if all zfs handels and function pointers are successful created
+ * @return true if the session's libzfs handle was created successfully
  */
-bool ZfsSession::initZfsSession(void* dlOpenHandleLib)
+bool ZfsSession::initZfsSession()
 {
-   App* app = Program::getApp();
-
    if(this->isValid)
       return true;
 
-   if(!dlOpenHandleLib)
+   const LibZfs& lib = LibZfs::get();
+   if(!lib.isAvailable)
       return false;
 
-
-   char* dlErrorString;
-
-   this->dlOpenHandleLibZfs = dlOpenHandleLib;
-   this->isValid = true;
-
-
-   this->libZfsHandle = QuotaTk::initLibZfs(this->dlOpenHandleLibZfs);
+   // each session owns its own libzfs handle; libzfs is not thread-safe across a shared handle
+   this->libZfsHandle = lib.libzfs_init();
    if(!this->libZfsHandle)
    {
-      this->isValid = false;
+      LOG(QUOTA, ERR, "libzfs_init failed to create a handle");
       return false;
    }
 
-
-   this->zfs_open = (void* (*)(void*, const char*, int))dlsym(this->dlOpenHandleLibZfs, "zfs_open");
-   if ( (dlErrorString = dlerror() ) != NULL)
-   {
-      LOG(QUOTA, ERR, "Error during dynamic load of function zfs_open.", dlErrorString);
-      app->setLibZfsErrorReported(true);
-      this->isValid = false;
-      return false;
-   }
-
-
-   this->zfs_prop_get_userquota_int = (int (*)(void*, const char*, uint64_t*))dlsym(
-      this->dlOpenHandleLibZfs, "zfs_prop_get_userquota_int");
-   if ( (dlErrorString = dlerror() ) != NULL)
-   {
-      LOG(QUOTA, ERR, "Error during dynamic load of function zfs_prop_get_userquota_int.",
-            dlErrorString);
-      app->setLibZfsErrorReported(true);
-      this->isValid = false;
-      return false;
-   }
-
-
-   this->libzfs_error_description = (char* (*)(void*))dlsym(this->dlOpenHandleLibZfs,
-      "libzfs_error_description");
-   if ( (dlErrorString = dlerror() ) != NULL)
-   {
-      LOG(QUOTA, ERR, "Error during dynamic load of function libzfs_error_description.",
-            dlErrorString);
-      app->setLibZfsErrorReported(true);
-      this->isValid = false;
-      return false;
-   }
-
-
-   this->libzfs_error_action = (char* (*)(void*))dlsym(this->dlOpenHandleLibZfs,
-      "libzfs_error_action");
-   if ( (dlErrorString = dlerror() ) != NULL)
-   {
-      LOG(QUOTA, ERR, "Error during dynamic load of function libzfs_error_action.",
-         dlErrorString);
-      app->setLibZfsErrorReported(true);
-      this->isValid = false;
-      return false;
-   }
-
-   return this->isValid;
+   this->isValid = true;
+   return true;
 }
 
 /**
@@ -124,25 +175,22 @@ void* ZfsSession::getZfsDeviceHandle(uint16_t targetNumID, std::string path)
    if(!this->isValid)
       return NULL;
 
-   ZfsPoolHandleMapIter iter = fsHandles.find(targetNumID);
+   auto iter = poolHandles.find(targetNumID);
 
-   if(iter != this->fsHandles.end() )
+   if(iter != this->poolHandles.end() )
       return iter->second;
-   else
+
+   const LibZfs& lib = LibZfs::get();
+
+   void* newFsHandle = lib.zfs_open(this->libZfsHandle, path.c_str(), ZFSSESSION_ZFS_TYPE);
+   if(!newFsHandle)
    {
-      void* newFsHandle = (*this->zfs_open)(this->libZfsHandle, path.c_str(), ZFSSESSION_ZFS_TYPE);
-      if(!newFsHandle)
-      {
-         LOG(QUOTA, ERR, "Error during create of zfs pool handle.",
-               ("ErrorAction", (*this->libzfs_error_action)(this->libZfsHandle)),
-               ("ErrorDescription", (*this->libzfs_error_description)(this->libZfsHandle)));
-      }
-      else
-      {
-         fsHandles.insert(ZfsPoolHandleMapMapVal(targetNumID, newFsHandle) );
-         return newFsHandle;
-      }
+      LOG(QUOTA, ERR, "Error during create of zfs pool handle.",
+            ("ErrorAction", lib.libzfs_error_action(this->libZfsHandle)),
+            ("ErrorDescription", lib.libzfs_error_description(this->libZfsHandle)));
+      return NULL;
    }
 
-   return NULL;
+   poolHandles.insert(std::pair<uint16_t, void*>(targetNumID, newFsHandle));
+   return newFsHandle;
 }

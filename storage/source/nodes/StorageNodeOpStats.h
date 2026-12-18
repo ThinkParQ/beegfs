@@ -2,20 +2,9 @@
 
 
 #include <common/nodes/OpCounter.h>
-#include <common/nodes/OpCounter.h>
 #include <common/nodes/Node.h>
 #include <common/nodes/NodeOpStats.h>
-
-/**
- * Per-user storage server operation statistics.
- */
-struct UserStorageOpStats
-{
-   AtomicUInt64 numOps; // number of operations done by this user (incl read and write)
-   AtomicUInt64 numBytesWritten; // number of bytes written by this user
-   AtomicUInt64 numBytesRead; // number of bytes read by this user
-};
-
+#include <common/threading/UniqueRWLock.h>
 
 /**
  * Count storage filesystem operations
@@ -35,7 +24,7 @@ class StorageNodeOpStats : public NodeOpStats
        */
       void updateNodeOp(const IPAddress& nodeIP, StorageOpCounterTypes opType, unsigned userID)
       {
-         SafeRWLock safeLock(&lock, SafeRWLock_READ);
+         UniqueRWLock safeLock(lock, SafeRWLock_READ);
          uint128_t cookieIP = nodeIP.toUint128();
 
          NodeOpCounterMapIter nodeIter = clientCounterMap.find(cookieIP);
@@ -63,8 +52,6 @@ class StorageNodeOpStats : public NodeOpStats
 
          nodeIter->second.increaseOpCounter(opType);
          userIter->second.increaseOpCounter(opType);
-
-         safeLock.unlock();
       }
 
       /**
@@ -81,7 +68,7 @@ class StorageNodeOpStats : public NodeOpStats
       void updateNodeOp(const IPAddress& nodeIP, StorageOpCounterTypes operation, uint64_t bytes,
          unsigned userID)
       {
-         SafeRWLock safeLock(&lock, SafeRWLock_READ);
+         UniqueRWLock safeLock(lock, SafeRWLock_READ);
 
          uint128_t cookieIP = nodeIP.toUint128();
          NodeOpCounterMapIter nodeIter = clientCounterMap.find(cookieIP);
@@ -109,8 +96,6 @@ class StorageNodeOpStats : public NodeOpStats
 
          nodeIter->second.increaseStorageOpBytes(operation, bytes);
          userIter->second.increaseStorageOpBytes(operation, bytes);
-
-         safeLock.unlock();
       }
 
 };

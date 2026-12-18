@@ -142,7 +142,7 @@ class ModificationEventFlusher: public PThread
       void stallAllWorkers(bool fromWorker, bool flush)
       {
          App* app = Program::getApp();
-         MultiWorkQueue* workQueue = app->getWorkQueue();
+         AbstractWorkQueue* workQueue = app->getWorkQueue();
          pthread_t threadID = PThread::getCurrentThreadID();
 
          SynchronizedCounter notified;

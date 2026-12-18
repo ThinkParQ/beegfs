@@ -1,5 +1,7 @@
 #include <program/Program.h>
 #include <common/storage/quota/ExceededQuotaStore.h>
+#include <common/threading/RWLockGuard.h>
+#include <common/threading/UniqueRWLock.h>
 #include <toolkit/StorageTkEx.h>
 
 #include "ChunkStore.h"
@@ -20,13 +22,6 @@ ChunkStore::ChunkStore()
    this->refCacheAsyncLimit = refCacheSyncLimit - (refCacheSyncLimit/2);
 }
 
-bool ChunkStore::dirInStoreUnlocked(std::string dirID)
-{
-   DirectoryMapIter iter = this->dirs.find(dirID);
-   return iter != this->dirs.end();
-}
-
-
 /**
  * Note: remember to call releaseDir()
  *
@@ -43,7 +38,7 @@ ChunkDir* ChunkStore::referenceDir(std::string dirID)
                                * rather expensive.
                                * Note: when set to false we also need a write-lock! */
 
-   SafeRWLock safeLock(&this->rwlock, SafeRWLock_READ); // L O C K
+   UniqueRWLock safeLock(this->rwlock, SafeRWLock_READ); // L O C K
 
    DirectoryMapIter iter;
    int retries = 0; // 0 -> read-locked
@@ -79,8 +74,6 @@ ChunkDir* ChunkStore::referenceDir(std::string dirID)
 
    }
 
-   safeLock.unlock(); // U N L O C K
-
    return dir;
 }
 
@@ -89,11 +82,9 @@ ChunkDir* ChunkStore::referenceDir(std::string dirID)
  */
 void ChunkStore::releaseDir(std::string dirID)
 {
-   SafeRWLock safeLock(&this->rwlock, SafeRWLock_WRITE); // L O C K
+   RWLockGuard safeLock(this->rwlock, SafeRWLock_WRITE); // L O C K
 
    releaseDirUnlocked(dirID);
-
-   safeLock.unlock(); // U N L O C K
 }
 
 void ChunkStore::releaseDirUnlocked(std::string dirID)
@@ -312,11 +303,9 @@ bool ChunkStore::cacheSweepAsync()
    //LOG_DEBUG(logContext, Log_SPAM, "Start cache sweep."); // debug in
    IGNORE_UNUSED_VARIABLE(logContext);
 
-   SafeRWLock safeLock(&rwlock, SafeRWLock_WRITE); // L O C K
+   RWLockGuard safeLock(rwlock, SafeRWLock_WRITE); // L O C K
 
    bool retVal = cacheSweepUnlocked(false);
-
-   safeLock.unlock(); // U N L O C K
 
    // LOG_DEBUG(logContext, Log_SPAM, "Stop cache sweep."); // debug in
 
@@ -328,11 +317,9 @@ bool ChunkStore::cacheSweepAsync()
  */
 size_t ChunkStore::getCacheSize()
 {
-   SafeRWLock safeLock(&rwlock, SafeRWLock_READ); // L O C K
+   RWLockGuard safeLock(rwlock, SafeRWLock_READ); // L O C K
 
    size_t dirsSize = refCache.size();
-
-   safeLock.unlock(); // U N L O C K
 
    return dirsSize;
 }
@@ -365,7 +352,7 @@ bool ChunkStore::rmdirChunkDirPath(int targetFD, Path* chunkDirPath)
       ChunkDir* chunkDir = referenceDir(chunkDirID);
 
       if (likely(chunkDir) )
-         chunkDir->writeLock();     // LOCK, Note: SafeRWLock does not work due to the if-condition
+         chunkDir->writeLock();     // LOCK
       else
          LogContext(logContext).logErr("Bug: Failed to reference chunkDir: " + chunkDirID);
 

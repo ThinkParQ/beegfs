@@ -11,7 +11,6 @@
 
 #include <mutex>
 
-char FsckTkEx::progressChar = '-';
 Mutex FsckTkEx::outputMutex;
 
 /*
@@ -243,44 +242,6 @@ void FsckTkEx::printVersionHeader(bool toStdErr, bool noLogFile)
    FsckTkEx::fsckOutput("BeeGFS File System Check Version : " + std::string(BEEGFS_VERSION),
       optionFlags);
    FsckTkEx::fsckOutput("----", optionFlags);
-}
-
-void FsckTkEx::progressMeter()
-{
-   const std::lock_guard<Mutex> lock(outputMutex);
-
-   printf("\b%c",progressChar);
-   fflush(stdout);
-
-   switch(progressChar)
-   {
-      case '-' :
-      {
-         progressChar = '\\';
-         break;
-      }
-      case '\\' :
-      {
-         progressChar = '|';
-         break;
-      }
-      case '|' :
-      {
-         progressChar = '/';
-         break;
-      }
-      case '/' :
-      {
-         progressChar = '-';
-         break;
-      }
-      default:
-      {
-         progressChar = '-';
-         break;
-      }
-
-   }
 }
 
 /*

@@ -15,6 +15,7 @@
 #include "FhgfsOpsFileNative.h"
 #include "FhgfsOpsHelper.h"
 #include "FhgfsXAttrHandlers.h"
+#include "DentryCacheObject.h"
 
 #include <linux/namei.h>
 #include <linux/backing-dev.h>
@@ -31,15 +32,17 @@ static struct kmem_cache* FhgfsInodeCache = NULL;
 
 
 static void FhgfsOps_newAttrToInode(struct iattr* iAttr, struct inode* outInode);
+static void __FhgfsOps_updateParentDir(App* app, struct inode* dir,
+   const CacheObjectMetadata* cacheMeta, fhgfs_stat* postOpStat);
 
-static __always_inline int maybeRefreshInode(struct inode* inode, bool whenCacheInvalid,
+static int maybeRefreshInode(struct inode* inode, bool whenCacheInvalid,
    bool withFileSize, bool force)
 {
    App* app = FhgfsOps_getApp(inode->i_sb);
    Config* cfg = app->cfg;
 
    if(unlikely(!FhgfsOps_getIsRootInited(inode->i_sb) && inode->i_ino == BEEGFS_INODE_ROOT_INO)
-      || (!FhgfsInode_isCacheValid(BEEGFS_INODE(inode), inode->i_mode, cfg) && whenCacheInvalid)
+      || (whenCacheInvalid && !FhgfsInode_isCacheValid(BEEGFS_INODE(inode), inode->i_mode, cfg))
       || unlikely(force))
    {
       FhgfsIsizeHints iSizeHints;
@@ -91,6 +94,10 @@ struct dentry* FhgfsOps_lookupIntent(struct inode* parentDir, struct dentry* den
    const char* entryName = dentry->d_name.name;
    bool freeNewEntryInfo = false;
    struct inode* inode = dentry->d_inode;
+   CacheId  lookupCid           = CACHE_ID_NONE;
+   CacheId  dentryLookupCid     = CACHE_ID_NONE;
+   uint64_t dentryLookupVersion = 0;
+   uint64_t dentryLookupEpoch   = 0;
 
    FhgfsIsizeHints iSizeHints;
 
@@ -127,7 +134,8 @@ struct dentry* FhgfsOps_lookupIntent(struct inode* parentDir, struct dentry* den
       freeNewEntryInfo = true;
 
       if (isGetSuccess)
-         statRes = FhgfsOpsRemoting_statDirect(app, &newEntryInfo, &fhgfsStat);
+         statRes = FhgfsOpsRemoting_statAndGetParentInfo(app, &newEntryInfo, &fhgfsStat,
+            NULL, NULL, &lookupCid);
       else
          statRes = FhgfsOpsErr_INTERNAL;
    }
@@ -145,7 +153,9 @@ struct dentry* FhgfsOps_lookupIntent(struct inode* parentDir, struct dentry* den
 
       LookupIntentInfoOut_prepare(&outInfo, &newEntryInfo, &fhgfsStat);
 
-      remotingRes = FhgfsOpsRemoting_lookupIntent(app, &inInfo, &outInfo);
+      remotingRes = FhgfsOpsRemoting_lookupIntent(app, &inInfo, &outInfo, &lookupCid,
+         &dentryLookupCid, &dentryLookupVersion);
+      dentryLookupEpoch = fhgfsStat.sessionEpoch; // the NOTOWNER stat below re-stamps fhgfsStat
 
       FhgfsInode_entryInfoReadUnlock(fhgfsParentInode); // UNLOCK EntryInfo
 
@@ -166,8 +176,11 @@ struct dentry* FhgfsOps_lookupIntent(struct inode* parentDir, struct dentry* den
          LookupIntentInfoOut_setEntryInfoPtr(&outInfo, NULL);
 
          if(statRes == FhgfsOpsErr_NOTOWNER)
-         { // metadata not owned by parent/lookup server => need separate stat remoting
-            statRes = FhgfsOpsRemoting_statDirect(app, &newEntryInfo, &fhgfsStat);
+         { // metadata not owned by parent/lookup server => need separate stat remoting.
+           // The follow-up stat's CacheId supersedes lookupIntent's (which targeted the
+           // "wrong" meta and wouldn't be registered on the owning meta anyway).
+            statRes = FhgfsOpsRemoting_statAndGetParentInfo(app, &newEntryInfo, &fhgfsStat,
+               NULL, NULL, &lookupCid);
          }
       }
 
@@ -187,6 +200,9 @@ struct dentry* FhgfsOps_lookupIntent(struct inode* parentDir, struct dentry* den
          #endif // KERNEL_HAS_S_D_OP
 
          d_add(dentry, NULL);
+         if (!(flags & LOOKUP_CREATE) ) // ->create follows and brings the name's own CacheId
+            Dentry_updateCacheObjectFromRPC(dentry, app, dentryLookupCid, dentryLookupVersion,
+               dentryLookupEpoch);
       }
       else
          returnDentry = ERR_PTR(FhgfsOpsErr_toSysErr(statRes) );
@@ -194,17 +210,7 @@ struct dentry* FhgfsOps_lookupIntent(struct inode* parentDir, struct dentry* den
    }
    else
    { // entry exists => create inode
-      struct kstat kstat;
-      struct inode* newInode;
-      unsigned int metaVersion = fhgfsStat.metaVersion;
-
-      // parentDir gives us the correct i_user_ns() for this superblock.
-      OsTypeConv_kstatFhgfsToOs(parentDir, &fhgfsStat, &kstat);
-
-      kstat.ino = FhgfsInode_generateInodeID(dentry->d_sb,
-         newEntryInfo.entryID, strlen(newEntryInfo.entryID) );
-
-      newInode = __FhgfsOps_newInode(parentDir->i_sb, &kstat, 0, &newEntryInfo, &iSizeHints, metaVersion);
+      struct inode* newInode = __FhgfsOps_newInode(parentDir->i_sb, &fhgfsStat, 0, &newEntryInfo, &iSizeHints);
 
       freeNewEntryInfo = false; // newEntryInfo now owned or freed by _newInode()
 
@@ -212,6 +218,11 @@ struct dentry* FhgfsOps_lookupIntent(struct inode* parentDir, struct dentry* den
          returnDentry = IS_ERR(newInode) ? ERR_PTR(PTR_ERR(newInode) ) : ERR_PTR(-EACCES);
       else
       { // new inode created
+         // Attach the CacheObject subscribed by the stat/lookupIntent above.
+         // Safe on CACHE_ID_NONE (v1 meta or refused): the helper no-ops.
+         FhgfsInode_updateCacheObjectFromRPC(BEEGFS_INODE(newInode), app, lookupCid,
+            fhgfsStat.invalVersion, fhgfsStat.sessionEpoch);
+
 
          #ifndef KERNEL_HAS_S_D_OP
             /* per-dentry d_ops are deprecated as of linux 2.6.38 (commit c8aebb0c9f8c7471643d5f).
@@ -237,6 +248,17 @@ struct dentry* FhgfsOps_lookupIntent(struct inode* parentDir, struct dentry* den
             returnDentry = d_splice_alias(newInode, dentry); /* (d_splice_alias() also replaces a
                disconnected dentry that was created from a nfs handle) */
          }
+
+         /* d_splice_alias / d_materialise_unique return non-NULL when they
+          * substitute an existing alias for the input dentry. Attach the
+          * dentry-side CacheObject to whichever dentry actually got hooked
+          * up to the inode. Safe on CACHE_ID_NONE. */
+         if (!IS_ERR(returnDentry))
+         {
+            struct dentry* targetDentry = returnDentry ? returnDentry : dentry;
+            Dentry_updateCacheObjectFromRPC(targetDentry, app, dentryLookupCid,
+               dentryLookupVersion, dentryLookupEpoch);
+         }
       }
 
    }
@@ -251,10 +273,10 @@ struct dentry* FhgfsOps_lookupIntent(struct inode* parentDir, struct dentry* den
 
 #ifdef KERNEL_HAS_STATX
 #if defined(KERNEL_HAS_IDMAPPED_MOUNTS)
-extern int FhgfsOps_getattr(struct mnt_idmap* idmap, const struct path* path,
+int FhgfsOps_getattr(struct mnt_idmap* idmap, const struct path* path,
       struct kstat* kstat, u32 request_mask, unsigned int query_flags)
 #elif defined(KERNEL_HAS_USER_NS_MOUNTS)
-extern int FhgfsOps_getattr(struct user_namespace* mnt_userns, const struct path* path,
+int FhgfsOps_getattr(struct user_namespace* mnt_userns, const struct path* path,
       struct kstat* kstat, u32 request_mask, unsigned int query_flags)
 #else
 int FhgfsOps_getattr(const struct path* path, struct kstat* kstat, u32 request_mask,
@@ -358,12 +380,17 @@ ssize_t FhgfsOps_listxattr(struct dentry* dentry, char* value, size_t size)
    if(!value)
       size = 0;
 
-   FhgfsInode_entryInfoReadLock(fhgfsInode);
-
-   remotingRes = FhgfsOpsRemoting_listXAttr(app, FhgfsInode_getEntryInfo(fhgfsInode), value, size,
-         &resSize);
-
-   FhgfsInode_entryInfoReadUnlock(fhgfsInode);
+   {
+      CacheId cid = CACHE_ID_NONE;
+      uint64_t sessionEpoch = BeeCacheSession_currentEpoch();
+      FhgfsInode_entryInfoReadLock(fhgfsInode);
+      remotingRes = FhgfsOpsRemoting_listXAttr(app, FhgfsInode_getEntryInfo(fhgfsInode),
+            value, size, &resSize, &cid);
+      FhgfsInode_entryInfoReadUnlock(fhgfsInode);
+      // update helper takes entryInfoLock (write) — call after read-unlock.
+      // ListXAttr RPC doesn't carry a version → unversioned (0).
+      FhgfsInode_updateCacheObjectFromRPC(fhgfsInode, app, cid, 0, sessionEpoch);
+   }
 
    if(remotingRes != FhgfsOpsErr_SUCCESS)
       resSize = FhgfsOpsErr_toSysErr(remotingRes);
@@ -396,12 +423,17 @@ ssize_t FhgfsOps_getxattr(struct inode* inode, const char* name, void* value, si
    if(!value)
       size = 0;
 
-   FhgfsInode_entryInfoReadLock(fhgfsInode);
-
-   remotingRes = FhgfsOpsRemoting_getXAttr(app, FhgfsInode_getEntryInfo(fhgfsInode), name, value,
-      size, &resSize);
-
-   FhgfsInode_entryInfoReadUnlock(fhgfsInode);
+   {
+      CacheId cid = CACHE_ID_NONE;
+      uint64_t sessionEpoch = BeeCacheSession_currentEpoch();
+      FhgfsInode_entryInfoReadLock(fhgfsInode);
+      remotingRes = FhgfsOpsRemoting_getXAttr(app, FhgfsInode_getEntryInfo(fhgfsInode), name,
+         value, size, &resSize, &cid);
+      FhgfsInode_entryInfoReadUnlock(fhgfsInode);
+      // update helper takes entryInfoLock (write) — call after read-unlock.
+      // GetXAttr RPC doesn't carry a version → unversioned (0).
+      FhgfsInode_updateCacheObjectFromRPC(fhgfsInode, app, cid, 0, sessionEpoch);
+   }
 
    if(remotingRes != FhgfsOpsErr_SUCCESS)
       resSize = FhgfsOpsErr_toSysErr(remotingRes);
@@ -450,19 +482,37 @@ int FhgfsOps_removexattrInode(struct inode* inode, const char* name)
    FhgfsOpsErr remotingRes;
 
    FhgfsInode* fhgfsInode = BEEGFS_INODE(inode);
+   CacheObjectMetadata postOpCacheMeta = { .cacheId = CACHE_ID_NONE };
+   fhgfs_stat postOpStat;
+   FhgfsIsizeHints iSizeHints;
 
    int refreshRes = maybeRefreshInode(inode, true, false, false);
    if (refreshRes)
       return refreshRes;
 
+   // the post-op stat replaces a refetch, which flushes first
+   if (S_ISREG(inode->i_mode) && Config_getSysRemoteInvalEnabled(app->cfg)
+         && !App_getInvalWatchFallback(app) )
+   {
+      refreshRes = __FhgfsOps_flushInodeFileCache(app, inode);
+      if (refreshRes < 0)
+         return refreshRes;
+   }
+
    FhgfsInode_entryInfoReadLock(fhgfsInode);
 
-   remotingRes = FhgfsOpsRemoting_removeXAttr(app, FhgfsInode_getEntryInfo(fhgfsInode), name);
+   FhgfsInode_initIsizeHints(fhgfsInode, &iSizeHints);
+
+   remotingRes = FhgfsOpsRemoting_removeXAttr(app, FhgfsInode_getEntryInfo(fhgfsInode), name,
+      &postOpCacheMeta, &postOpStat);
 
    FhgfsInode_entryInfoReadUnlock(fhgfsInode);
 
    if(remotingRes != FhgfsOpsErr_SUCCESS)
       return FhgfsOpsErr_toSysErr(remotingRes);
+
+   if (postOpCacheMeta.cacheId != CACHE_ID_NONE)
+      FhgfsOps_applyPostOpStat(app, inode, &postOpCacheMeta, &postOpStat, &iSizeHints);
 
    return 0;
 }
@@ -476,20 +526,37 @@ int FhgfsOps_setxattr(struct inode* inode, const char* name, const void* value, 
    App* app = FhgfsOps_getApp(inode->i_sb);
    FhgfsInode* fhgfsInode = BEEGFS_INODE(inode);
    FhgfsOpsErr remotingRes;
+   CacheObjectMetadata postOpCacheMeta = { .cacheId = CACHE_ID_NONE };
+   fhgfs_stat postOpStat;
+   FhgfsIsizeHints iSizeHints;
 
    int refreshRes = maybeRefreshInode(inode, true, false, false);
    if (refreshRes)
       return refreshRes;
 
+   // the post-op stat replaces a refetch, which flushes first
+   if (S_ISREG(inode->i_mode) && Config_getSysRemoteInvalEnabled(app->cfg)
+         && !App_getInvalWatchFallback(app) )
+   {
+      refreshRes = __FhgfsOps_flushInodeFileCache(app, inode);
+      if (refreshRes < 0)
+         return refreshRes;
+   }
+
    FhgfsInode_entryInfoReadLock(fhgfsInode);
 
+   FhgfsInode_initIsizeHints(fhgfsInode, &iSizeHints);
+
    remotingRes = FhgfsOpsRemoting_setXAttr(app, FhgfsInode_getEntryInfo(fhgfsInode),
-         name, value, size, flags);
+         name, value, size, flags, &postOpCacheMeta, &postOpStat);
 
    FhgfsInode_entryInfoReadUnlock(fhgfsInode);
 
    if(remotingRes != FhgfsOpsErr_SUCCESS)
       return FhgfsOpsErr_toSysErr(remotingRes);
+
+   if (postOpCacheMeta.cacheId != CACHE_ID_NONE)
+      FhgfsOps_applyPostOpStat(app, inode, &postOpCacheMeta, &postOpStat, &iSizeHints);
 
    return 0;
 }
@@ -536,8 +603,11 @@ static struct posix_acl* Fhgfs_get_acl(struct user_namespace *userns, struct ino
 
    FhgfsInode_entryInfoReadLock(fhgfsInode);
 
-   // read extended attributes from the file
-   remotingRes = FhgfsOpsRemoting_getXAttr(app, entryInfo, xAttrName, NULL, 0, &remotingResSize);
+   // read extended attributes from the file. CacheId not threaded here —
+   // this ACL reader holds entryInfoReadLock, and the update helper would
+   // need entryInfoWriteLock; deferred to a later cleanup pass.
+   remotingRes = FhgfsOpsRemoting_getXAttr(app, entryInfo, xAttrName, NULL, 0,
+      &remotingResSize, NULL);
 
    if(remotingRes != FhgfsOpsErr_SUCCESS)
    {
@@ -561,7 +631,7 @@ static struct posix_acl* Fhgfs_get_acl(struct user_namespace *userns, struct ino
    xAttrSize = remotingResSize;
 
    remotingRes = FhgfsOpsRemoting_getXAttr(app, entryInfo, xAttrName, xAttrBuf, xAttrSize,
-         &remotingResSize);
+         &remotingResSize, NULL);
 
    if(remotingRes != FhgfsOpsErr_SUCCESS)
    {
@@ -660,10 +730,22 @@ int FhgfsOps_set_acl(struct inode* inode, struct posix_acl* acl, int type)
 
    FhgfsInode* fhgfsInode = BEEGFS_INODE(inode);
    const EntryInfo* entryInfo = FhgfsInode_getEntryInfo(fhgfsInode);
+   CacheObjectMetadata postOpCacheMeta = { .cacheId = CACHE_ID_NONE };
+   fhgfs_stat postOpStat;
+   FhgfsIsizeHints iSizeHints;
 
    int refreshRes = maybeRefreshInode(inode, true, false, false);
    if (refreshRes)
       return refreshRes;
+
+   // the post-op stat replaces a refetch, which flushes first
+   if (S_ISREG(inode->i_mode) && Config_getSysRemoteInvalEnabled(app->cfg)
+         && !App_getInvalWatchFallback(app) )
+   {
+      refreshRes = __FhgfsOps_flushInodeFileCache(app, inode);
+      if (refreshRes < 0)
+         return refreshRes;
+   }
 
    if (type == ACL_TYPE_ACCESS)
    {
@@ -755,7 +837,10 @@ int FhgfsOps_set_acl(struct inode* inode, struct posix_acl* acl, int type)
 #endif
       FhgfsInode_entryInfoReadLock(fhgfsInode);
 
-      remotingRes = FhgfsOpsRemoting_setXAttr(app, entryInfo, xAttrName, xAttrBuf, xAttrBufLen, 0);
+      FhgfsInode_initIsizeHints(fhgfsInode, &iSizeHints);
+
+      remotingRes = FhgfsOpsRemoting_setXAttr(app, entryInfo, xAttrName, xAttrBuf, xAttrBufLen, 0,
+         &postOpCacheMeta, &postOpStat);
 
       FhgfsInode_entryInfoReadUnlock(fhgfsInode);
    }
@@ -763,7 +848,10 @@ int FhgfsOps_set_acl(struct inode* inode, struct posix_acl* acl, int type)
    {
       FhgfsInode_entryInfoReadLock(fhgfsInode);
 
-      remotingRes = FhgfsOpsRemoting_removeXAttr(app, entryInfo, xAttrName);
+      FhgfsInode_initIsizeHints(fhgfsInode, &iSizeHints);
+
+      remotingRes = FhgfsOpsRemoting_removeXAttr(app, entryInfo, xAttrName,
+         &postOpCacheMeta, &postOpStat);
       if (remotingRes == FhgfsOpsErr_NODATA)
          remotingRes = FhgfsOpsErr_SUCCESS;
 
@@ -773,7 +861,23 @@ int FhgfsOps_set_acl(struct inode* inode, struct posix_acl* acl, int type)
    if (remotingRes != FhgfsOpsErr_SUCCESS)
       res = FhgfsOpsErr_toSysErr(remotingRes);
    else
+   {
       res = 0;
+
+      if (postOpCacheMeta.cacheId != CACHE_ID_NONE)
+         FhgfsOps_applyPostOpStat(app, inode, &postOpCacheMeta, &postOpStat, &iSizeHints);
+
+      /* Keep the kernel's cached POSIX ACL in sync with what we just wrote on the server. The VFS
+       * only calls ->get_acl when the inode's cached ACL is ACL_NOT_CACHED; otherwise it serves the
+       * cached value. Since we never updated that cache here, a read-after-write (e.g. setfacl then
+       * getfacl on the same client) could return the stale pre-write ACL. This is a long-standing
+       * omission (set_acl never called set_cached_acl), kept hidden while inodes were refreshed
+       * often enough to drop the ACL cache; its visibility depends on the VFS ACL-cache behavior of
+       * the running kernel. Cache exactly what was stored: acl is NULL here when the ACL was removed
+       * (or, for an access ACL, reduced to mode bits by posix_acl_update_mode), which correctly
+       * caches "no ACL". set_cached_acl takes its own reference, so ownership of acl is unchanged. */
+      set_cached_acl(inode, type, acl);
+   }
 
 cleanup:
    kfree(xAttrBuf);
@@ -814,10 +918,10 @@ static int FhgfsOps_aclChmod(struct iattr* iattr, struct dentry* dentry)
  * @return 0 on success, negative linux error code otherwise
  */
 #if defined(KERNEL_HAS_IDMAPPED_MOUNTS)
-extern int FhgfsOps_setattr(struct mnt_idmap* idmap, struct dentry* dentry,
+int FhgfsOps_setattr(struct mnt_idmap* idmap, struct dentry* dentry,
    struct iattr* iattr)
 #elif defined(KERNEL_HAS_USER_NS_MOUNTS)
-extern int FhgfsOps_setattr(struct user_namespace* mnt_userns, struct dentry* dentry,
+int FhgfsOps_setattr(struct user_namespace* mnt_userns, struct dentry* dentry,
    struct iattr* iattr)
 #else
 int FhgfsOps_setattr(struct dentry* dentry, struct iattr* iattr)
@@ -839,6 +943,9 @@ int FhgfsOps_setattr(struct dentry* dentry, struct iattr* iattr)
    struct inode* inode = dentry->d_inode;
    FhgfsInode* fhgfsInode = BEEGFS_INODE(inode);
    struct FileEvent event = FILEEVENT_EMPTY;
+   CacheObjectMetadata postOpCacheMeta = { .cacheId = CACHE_ID_NONE };
+   fhgfs_stat postOpStat;
+   FhgfsIsizeHints iSizeHints;
 
    if(unlikely(Logger_getLogLevel(log) >= 5) )
    {
@@ -906,8 +1013,10 @@ int FhgfsOps_setattr(struct dentry* dentry, struct iattr* iattr)
          eventSent = &event;
       }
 
+      FhgfsInode_initIsizeHints(fhgfsInode, &iSizeHints);
+
       setAttrRes = FhgfsOpsRemoting_setAttr(app, FhgfsInode_getEntryInfo(fhgfsInode), &fhgfsAttr,
-         validFhgfsAttribs, eventSent);
+         validFhgfsAttribs, eventSent, &postOpCacheMeta, &postOpStat);
 
       FhgfsInode_entryInfoReadUnlock(fhgfsInode); // UNLOCK EntryInfo
    }
@@ -918,7 +1027,12 @@ int FhgfsOps_setattr(struct dentry* dentry, struct iattr* iattr)
 
       if (validFhgfsAttribs)
       {
-         FhgfsOps_newAttrToInode(iattr, inode);
+         // with a post-op stat apply only that (local values could overwrite newer ones that a
+         // concurrent refresher committed), and right away: an ACL update or truncate may follow
+         if (postOpCacheMeta.cacheId == CACHE_ID_NONE)
+            FhgfsOps_newAttrToInode(iattr, inode);
+         else
+            FhgfsOps_applyPostOpStat(app, inode, &postOpCacheMeta, &postOpStat, &iSizeHints);
 
 #ifdef KERNEL_HAS_GET_ACL
          if (Config_getSysACLsEnabled(cfg) )
@@ -963,8 +1077,10 @@ int FhgfsOps_setattr(struct dentry* dentry, struct iattr* iattr)
             eventSent = &event;
          }
 
+         FhgfsInode_initIsizeHints(fhgfsInode, &iSizeHints);
+
          setAttrRes = FhgfsOpsRemoting_truncfile(app, FhgfsInode_getEntryInfo(fhgfsInode),
-            iattr->ia_size, eventSent);
+            iattr->ia_size, eventSent, &postOpCacheMeta, &postOpStat);
 
          FhgfsInode_entryInfoReadUnlock(fhgfsInode); // UNLOCK EntryInfo
 
@@ -979,8 +1095,10 @@ int FhgfsOps_setattr(struct dentry* dentry, struct iattr* iattr)
 
    if(setAttrRes != FhgfsOpsErr_SUCCESS)
       retVal = FhgfsOpsErr_toSysErr(setAttrRes);
-   else
+   else if (postOpCacheMeta.cacheId == CACHE_ID_NONE)
       FhgfsInode_invalidateCache(fhgfsInode);
+   else if (iattr->ia_valid & ATTR_SIZE) // the truncate's post-op stat, which came last
+      FhgfsOps_applyPostOpStat(app, inode, &postOpCacheMeta, &postOpStat, &iSizeHints);
 
    return retVal;
 }
@@ -1076,6 +1194,8 @@ int FhgfsOps_mkdir(struct inode* dir, struct dentry* dentry, int mode)
    struct CreateInfo createInfo;
    struct FileEvent event = FILEEVENT_EMPTY;
    const struct FileEvent* eventSent = NULL;
+   CacheObjectMetadata parentCacheMeta = { .cacheId = CACHE_ID_NONE };
+   fhgfs_stat parentPostOpStat;
 
    struct inode* inode = dentry->d_inode;
 
@@ -1103,7 +1223,7 @@ int FhgfsOps_mkdir(struct inode* dir, struct dentry* dentry, int mode)
    FhgfsInode_entryInfoReadLock(fhgfsParentInode); // LOCK EntryInfo
 
    mkRes = FhgfsOpsRemoting_mkdir(app, FhgfsInode_getEntryInfo(fhgfsParentInode), &createInfo,
-      &newEntryInfo);
+      &newEntryInfo, &parentCacheMeta, &parentPostOpStat);
 
    FhgfsInode_entryInfoReadUnlock(fhgfsParentInode); // UNLOCK EntryInfo
 
@@ -1121,7 +1241,7 @@ int FhgfsOps_mkdir(struct inode* dir, struct dentry* dentry, int mode)
       retVal = __FhgfsOps_instantiateInode(dentry, &newEntryInfo, NULL, &iSizeHints);
       #endif
 
-      inode_set_mc_time(dir, current_fs_time(sb));
+      __FhgfsOps_updateParentDir(app, dir, &parentCacheMeta, &parentPostOpStat);
    }
 
    FileEvent_uninit(&event);
@@ -1160,6 +1280,8 @@ int FhgfsOps_rmdir(struct inode* dir, struct dentry* dentry)
    struct inode* inode = dentry->d_inode;
    struct FileEvent event = FILEEVENT_EMPTY;
    const struct FileEvent* eventSent = NULL;
+   CacheObjectMetadata parentCacheMeta = { .cacheId = CACHE_ID_NONE };
+   fhgfs_stat parentPostOpStat;
 
    if(unlikely(Logger_getLogLevel(log) >= 5) )
       FhgfsOpsHelper_logOp(5, app, dentry, inode, logContext);
@@ -1173,7 +1295,7 @@ int FhgfsOps_rmdir(struct inode* dir, struct dentry* dentry)
    }
 
    rmRes = FhgfsOpsRemoting_rmdir(app, FhgfsInode_getEntryInfo(fhgfsParentInode), entryName,
-         eventSent);
+         eventSent, &parentCacheMeta, &parentPostOpStat);
 
    FileEvent_uninit(&event);
 
@@ -1187,7 +1309,9 @@ int FhgfsOps_rmdir(struct inode* dir, struct dentry* dentry)
    { // remote success
       clear_nlink(dentry->d_inode);
 
-      inode_set_mc_time(dir, current_fs_time(sb));
+      __FhgfsOps_updateParentDir(app, dir, &parentCacheMeta, &parentPostOpStat);
+
+      Dentry_detachCacheObjectForMutation(dentry);
    }
 
    return retVal;
@@ -1236,6 +1360,11 @@ int FhgfsOps_createIntent(struct inode* dir, struct dentry* dentry, int createMo
    struct inode* inode = dentry->d_inode;
    struct FileEvent event = FILEEVENT_EMPTY;
    const struct FileEvent* eventSent = NULL;
+   CacheId  createLookupCid           = CACHE_ID_NONE;
+   CacheId  createLookupDentryCid     = CACHE_ID_NONE;
+   uint64_t createLookupDentryVersion = 0;
+   CacheObjectMetadata parentCacheMeta = { .cacheId = CACHE_ID_NONE };
+   fhgfs_stat parentPostOpStat;
 
    FhgfsIsizeHints iSizeHints;
 
@@ -1287,20 +1416,24 @@ int FhgfsOps_createIntent(struct inode* dir, struct dentry* dentry, int createMo
 
    LookupIntentInfoOut_prepare(&lookupOutInfo, &newEntryInfo, &statData);
 
-   remotingRes = FhgfsOpsRemoting_lookupIntent(app, &inInfo, &lookupOutInfo);
+   lookupOutInfo.parentCacheMeta = &parentCacheMeta;
+   lookupOutInfo.parentPostOpStat = &parentPostOpStat;
+
+   remotingRes = FhgfsOpsRemoting_lookupIntent(app, &inInfo, &lookupOutInfo,
+      &createLookupCid, &createLookupDentryCid, &createLookupDentryVersion);
 
    FhgfsInode_entryInfoReadUnlock(fhgfsParentInode); // UNLOCK EntryInfo
 
    if (unlikely(remotingRes != FhgfsOpsErr_SUCCESS) )
    {
-      d_drop(dentry); // avoid leaving a negative dentry behind
+      __FhgfsOps_dropDentry(dentry); // avoid leaving a negative dentry behind
       retVal = FhgfsOpsErr_toSysErr(remotingRes);
       goto outErr;
    }
 
    if (unlikely(lookupOutInfo.createRes != FhgfsOpsErr_SUCCESS) )
    {
-      d_drop(dentry); // avoid leaving a negative dentry behind
+      __FhgfsOps_dropDentry(dentry); // avoid leaving a negative dentry behind
       retVal = FhgfsOpsErr_toSysErr(lookupOutInfo.createRes);
       goto outErr;
    }
@@ -1313,7 +1446,7 @@ int FhgfsOps_createIntent(struct inode* dir, struct dentry* dentry, int createMo
             createInfo.entryName);
 
 
-      d_drop(dentry); // avoid leaving a negative dentry behind
+      __FhgfsOps_dropDentry(dentry); // avoid leaving a negative dentry behind
       retVal = FhgfsOpsErr_toSysErr(lookupOutInfo.statRes);
       goto outErr;
    }
@@ -1330,7 +1463,7 @@ int FhgfsOps_createIntent(struct inode* dir, struct dentry* dentry, int createMo
          Logger_logErrFormatted(log, logContext, "Entry has invalid/unknown stripe pattern type: %s",
             createInfo.entryName);
 
-         d_drop(dentry); // avoid leaving a negative dentry behind
+         __FhgfsOps_dropDentry(dentry); // avoid leaving a negative dentry behind
          retVal = FhgfsOpsErr_toSysErr(FhgfsOpsErr_INTERNAL);
          goto outErr;
       }
@@ -1349,7 +1482,17 @@ int FhgfsOps_createIntent(struct inode* dir, struct dentry* dentry, int createMo
    #endif
    LookupIntentInfoOut_setEntryInfoPtr(&lookupOutInfo, NULL); /* Make sure entryInfo will not be
                                                          *  de-initialized */
-   inode_set_mc_time(dir, current_fs_time(sb));
+   if (retVal == 0 && dentry->d_inode)
+   {
+      FhgfsInode_updateCacheObjectFromRPC(BEEGFS_INODE(dentry->d_inode), app, createLookupCid,
+         lookupOutInfo.fhgfsStat->invalVersion, lookupOutInfo.fhgfsStat->sessionEpoch);
+      /* d_instantiate inside _instantiateInode attaches the new inode to
+       * the caller-provided dentry — no aliasing path here. */
+      Dentry_updateCacheObjectFromRPC(dentry, app, createLookupDentryCid,
+         createLookupDentryVersion, lookupOutInfo.fhgfsStat->sessionEpoch);
+   }
+
+   __FhgfsOps_updateParentDir(app, dir, &parentCacheMeta, &parentPostOpStat);
 
 #ifndef KERNEL_HAS_ATOMIC_OPEN
    if (lookupOutInfo.openRes == FhgfsOpsErr_SUCCESS)
@@ -1414,7 +1557,7 @@ outErr:
          &maxUsedTargetIndex, openFlags, &closeInfo);
 
       closeRes = FhgfsOpsHelper_closefileWithAsyncRetry(lookupOutInfo.entryInfoPtr, &closeInfo,
-            NULL);
+            NULL, NULL, NULL);
       if (closeRes != FhgfsOpsErr_SUCCESS)
          Logger_logErrFormatted(log, logContext, "Close on error: Failed to close file "
             "parentID: %s fileName: %s", EntryInfo_getEntryID(parentEntryInfo), entryName);
@@ -1470,6 +1613,11 @@ int FhgfsOps_atomicOpen(struct inode* dir, struct dentry* dentry, struct file* f
    const int createUmask = current_umask();
    struct inode* inode = dentry->d_inode;
    FhgfsInode* fhgfsInode;
+   CacheId  atomicOpenCid           = CACHE_ID_NONE;
+   CacheId  atomicOpenDentryCid     = CACHE_ID_NONE;
+   uint64_t atomicOpenDentryVersion = 0;
+   CacheObjectMetadata parentCacheMeta = { .cacheId = CACHE_ID_NONE };
+   fhgfs_stat parentPostOpStat;
 
 
    CreateInfo createInfo;
@@ -1533,7 +1681,11 @@ int FhgfsOps_atomicOpen(struct inode* dir, struct dentry* dentry, struct file* f
 
    LookupIntentInfoOut_prepare(&lookupOutInfo, &newEntryInfo, &statData);
 
-   remotingRes = FhgfsOpsRemoting_lookupIntent(app, &inInfo, &lookupOutInfo); // remote call
+   lookupOutInfo.parentCacheMeta = &parentCacheMeta;
+   lookupOutInfo.parentPostOpStat = &parentPostOpStat;
+
+   remotingRes = FhgfsOpsRemoting_lookupIntent(app, &inInfo, &lookupOutInfo,
+      &atomicOpenCid, &atomicOpenDentryCid, &atomicOpenDentryVersion); // remote call
 
    FhgfsInode_entryInfoReadUnlock(fhgfsParentInode); // UNLOCK EntryInfo
 
@@ -1552,7 +1704,7 @@ int FhgfsOps_atomicOpen(struct inode* dir, struct dentry* dentry, struct file* f
    if (lookupOutInfo.statRes != FhgfsOpsErr_SUCCESS)
    { // something went wrong before the server could stat the file
 
-      // d_drop(dentry); // avoid leaving a negative dentry behind. Don't for atomic_open!
+      // __FhgfsOps_dropDentry(dentry); // avoid leaving a negative dentry behind. Don't for atomic_open!
 
       if (lookupOutInfo.statRes == FhgfsOpsErr_NOTOWNER)
       {  // directory or inter-dir hardlink
@@ -1581,7 +1733,7 @@ int FhgfsOps_atomicOpen(struct inode* dir, struct dentry* dentry, struct file* f
 
          if (lookupOutInfo.lookupRes != FhgfsOpsErr_SUCCESS)
          {  // only update directory time stamps if the file did not exist yet
-            inode_set_mc_time(dir, current_fs_time(sb));
+            __FhgfsOps_updateParentDir(app, dir, &parentCacheMeta, &parentPostOpStat);
          }
       }
       else
@@ -1604,6 +1756,15 @@ int FhgfsOps_atomicOpen(struct inode* dir, struct dentry* dentry, struct file* f
    #endif
    LookupIntentInfoOut_setEntryInfoPtr(&lookupOutInfo, NULL); /* Make sure entryInfo will not be
                                                                * de-initialized */
+
+   if (instantiateRes == 0 && dentry->d_inode)
+   {
+      if (statDataPtr != NULL)
+         FhgfsInode_updateCacheObjectFromRPC(BEEGFS_INODE(dentry->d_inode), app,
+            atomicOpenCid, statDataPtr->invalVersion, statDataPtr->sessionEpoch);
+      Dentry_updateCacheObjectFromRPC(dentry, app, atomicOpenDentryCid,
+         atomicOpenDentryVersion, statData.sessionEpoch);
+   }
 
    if (unlikely(instantiateRes) )
    {  // instantiate error
@@ -1697,7 +1858,8 @@ outErr:
       RemotingIOInfo_initSpecialClose(app, lookupOutInfo.fileHandleID,
          &maxUsedTargetIndex, openFlags, &closeInfo);
 
-      closeRes = FhgfsOpsRemoting_closefile(lookupOutInfo.entryInfoPtr, &closeInfo, NULL);
+      closeRes = FhgfsOpsRemoting_closefile(lookupOutInfo.entryInfoPtr, &closeInfo, NULL, NULL,
+         NULL);
       if (closeRes != FhgfsOpsErr_SUCCESS)
          Logger_logErrFormatted(log, logContext, "Close on error: Failed to close file "
             "parentID: %s fileName: %s", EntryInfo_getEntryID(parentEntryInfo), entryName);
@@ -1726,6 +1888,8 @@ int FhgfsOps_unlink(struct inode* dir, struct dentry* dentry)
    struct inode* inode = dentry->d_inode;
    struct FileEvent event = FILEEVENT_EMPTY;
    const struct FileEvent* eventSent = NULL;
+   CacheObjectMetadata parentCacheMeta = { .cacheId = CACHE_ID_NONE };
+   fhgfs_stat parentPostOpStat;
 
 
    if(Logger_getLogLevel(log) >= 4)
@@ -1740,7 +1904,7 @@ int FhgfsOps_unlink(struct inode* dir, struct dentry* dentry)
    }
 
    unlinkRes = FhgfsOpsRemoting_unlinkfile(app, FhgfsInode_getEntryInfo(fhgfsParentInode),
-      entryName, eventSent);
+      entryName, eventSent, &parentCacheMeta, &parentPostOpStat);
 
    FileEvent_uninit(&event);
 
@@ -1751,11 +1915,11 @@ int FhgfsOps_unlink(struct inode* dir, struct dentry* dentry)
       retVal = FhgfsOpsErr_toSysErr(unlinkRes);
 
       if(retVal == -ENOENT)
-         d_drop(dentry);
+         __FhgfsOps_dropDentry(dentry);
    }
    else
    { // remote success
-      inode_set_mc_time(dir, current_fs_time(sb));
+      __FhgfsOps_updateParentDir(app, dir, &parentCacheMeta, &parentPostOpStat);
 
       if(dentry->d_inode)
       {
@@ -1779,6 +1943,8 @@ int FhgfsOps_unlink(struct inode* dir, struct dentry* dentry)
          }
          spin_unlock(&fileInode->i_lock);
       }
+
+      Dentry_detachCacheObjectForMutation(dentry);
    }
 
    return retVal;
@@ -1814,6 +1980,8 @@ int FhgfsOps_mknod(struct inode* dir, struct dentry* dentry, int mode, dev_t dev
    struct inode* inode = dentry->d_inode;
    struct FileEvent event = FILEEVENT_EMPTY;
    const struct FileEvent* eventSent = NULL;
+   CacheObjectMetadata parentCacheMeta = { .cacheId = CACHE_ID_NONE };
+   fhgfs_stat parentPostOpStat;
 
    FhgfsIsizeHints iSizeHints;
 
@@ -1837,13 +2005,13 @@ int FhgfsOps_mknod(struct inode* dir, struct dentry* dentry, int mode, dev_t dev
    FhgfsInode_entryInfoReadLock(fhgfsParentInode); // LOCK EntryInfo
 
    mkRes = FhgfsOpsRemoting_mkfile(app, FhgfsInode_getEntryInfo(fhgfsParentInode),
-      &createInfo, &newEntryInfo);
+      &createInfo, &newEntryInfo, &parentCacheMeta, &parentPostOpStat);
 
    FhgfsInode_entryInfoReadUnlock(fhgfsParentInode); // UNLOCK EntryInfo
 
    if(mkRes != FhgfsOpsErr_SUCCESS)
    {
-      d_drop(dentry); // avoid leaving a negative dentry behind
+      __FhgfsOps_dropDentry(dentry); // avoid leaving a negative dentry behind
       retVal = FhgfsOpsErr_toSysErr(mkRes);
       goto outErr;
    }
@@ -1855,7 +2023,7 @@ int FhgfsOps_mknod(struct inode* dir, struct dentry* dentry, int mode, dev_t dev
    retVal = __FhgfsOps_instantiateInode(dentry, &newEntryInfo, NULL, &iSizeHints);
    #endif
 
-   inode_set_mc_time(dir, current_fs_time(sb));
+   __FhgfsOps_updateParentDir(app, dir, &parentCacheMeta, &parentPostOpStat);
 
    FileEvent_uninit(&event);
 
@@ -1872,13 +2040,13 @@ outErr:
  * @param to where the symlink points to
  */
 #if defined(KERNEL_HAS_IDMAPPED_MOUNTS)
-extern int FhgfsOps_symlink(struct mnt_idmap* idmap, struct inode* dir,
+int FhgfsOps_symlink(struct mnt_idmap* idmap, struct inode* dir,
    struct dentry* dentry, const char* to)
 #elif defined(KERNEL_HAS_USER_NS_MOUNTS)
-extern int FhgfsOps_symlink(struct user_namespace* mnt_userns, struct inode* dir,
+int FhgfsOps_symlink(struct user_namespace* mnt_userns, struct inode* dir,
    struct dentry* dentry, const char* to)
 #else
-extern int FhgfsOps_symlink(struct inode* dir, struct dentry* dentry, const char* to)
+int FhgfsOps_symlink(struct inode* dir, struct dentry* dentry, const char* to)
 #endif
 {
    struct super_block* sb = dentry->d_sb;
@@ -1896,6 +2064,8 @@ extern int FhgfsOps_symlink(struct inode* dir, struct dentry* dentry, const char
    struct inode* inode = dentry->d_inode;
    struct FileEvent event = FILEEVENT_EMPTY;
    struct FileEvent* eventSent = NULL;
+   CacheObjectMetadata parentCacheMeta = { .cacheId = CACHE_ID_NONE };
+   fhgfs_stat parentPostOpStat;
 
    FhgfsIsizeHints iSizeHints;
 
@@ -1921,13 +2091,13 @@ extern int FhgfsOps_symlink(struct inode* dir, struct dentry* dentry, const char
 
    // destroys &event from createInfo.fileEvent
    retVal = FhgfsOpsHelper_symlink(app, FhgfsInode_getEntryInfo(fhgfsParentInode), to, &createInfo,
-      &newEntryInfo);
+      &newEntryInfo, &parentCacheMeta, &parentPostOpStat);
 
    FhgfsInode_entryInfoReadUnlock(fhgfsParentInode); // UNLOCK EntryInfo
 
    if(retVal)
    { // error occurred
-      d_drop(dentry); // avoid leaving a negative dentry behind
+      __FhgfsOps_dropDentry(dentry); // avoid leaving a negative dentry behind
    }
    else
    { // remote success => create local inode
@@ -1939,7 +2109,7 @@ extern int FhgfsOps_symlink(struct inode* dir, struct dentry* dentry, const char
       retVal = __FhgfsOps_instantiateInode(dentry, &newEntryInfo, NULL, &iSizeHints);
       #endif
 
-      inode_set_mc_time(dir, current_fs_time(sb));
+      __FhgfsOps_updateParentDir(app, dir, &parentCacheMeta, &parentPostOpStat);
    }
 
    return retVal;
@@ -1976,6 +2146,8 @@ int FhgfsOps_link(struct dentry* fromFileDentry, struct inode* toDirInode,
    const EntryInfo* fromDirInfo;
    const EntryInfo* toDirInfo;
    const EntryInfo* fromFileInfo;
+   CacheObjectMetadata toDirCacheMeta = { .cacheId = CACHE_ID_NONE };
+   fhgfs_stat toDirPostOpStat;
 
    int retVal;
 
@@ -2009,7 +2181,8 @@ int FhgfsOps_link(struct dentry* fromFileDentry, struct inode* toDirInode,
       }
 
       linkRes = FhgfsOpsRemoting_hardlink(app, fromFileName, fromFileLen, fromFileInfo,
-         fromDirInfo, toFileName, toFileLen, toDirInfo, eventSent);
+         fromDirInfo, toFileName, toFileLen, toDirInfo, eventSent, &toDirCacheMeta,
+         &toDirPostOpStat);
 
       FileEvent_uninit(&event);
 
@@ -2017,7 +2190,7 @@ int FhgfsOps_link(struct dentry* fromFileDentry, struct inode* toDirInode,
 
       if (retVal)
       {
-         d_drop(toFileDentry);
+         __FhgfsOps_dropDentry(toFileDentry);
          iput(fileInode);
       }
       else
@@ -2041,9 +2214,12 @@ int FhgfsOps_link(struct dentry* fromFileDentry, struct inode* toDirInode,
    FhgfsInode_entryInfoReadUnlock(fhgfsFromDirInode); // UNLOCK fromDirInfo
 
    FhgfsInode_invalidateCache(fhgfsFileInode);
-   if (fhgfsFromDirInode != fhgfsToDirInode)
+   if (toDirCacheMeta.cacheId == CACHE_ID_NONE)
       FhgfsInode_invalidateCache(fhgfsToDirInode);
-   FhgfsInode_invalidateCache(fhgfsFromDirInode);
+   else
+      FhgfsOps_applyPostOpStat(app, toDirInode, &toDirCacheMeta, &toDirPostOpStat, NULL);
+   if (fhgfsFromDirInode != fhgfsToDirInode)
+      FhgfsInode_invalidateCache(fhgfsFromDirInode);
 
    return retVal;
 }
@@ -2139,13 +2315,13 @@ int FhgfsOps_hardlinkAsSymlink(struct dentry* oldDentry, struct inode* dir,
 
    // destroys &event from createInfo.fileEvent
    retVal = FhgfsOpsHelper_symlink(app, FhgfsInode_getEntryInfo(fhgfsParentInode),
-      oldRelativePathStr, &createInfo, &newEntryInfo);
+      oldRelativePathStr, &createInfo, &newEntryInfo, NULL, NULL);
 
    FhgfsInode_entryInfoReadUnlock(fhgfsParentInode); // UNLOCK EntryInfo
 
    if(retVal)
    { // error occurred
-      d_drop(newDentry); // avoid leaving a negative dentry behind
+      __FhgfsOps_dropDentry(newDentry); // avoid leaving a negative dentry behind
    }
    else
    { // remote success => create local inode
@@ -2318,6 +2494,10 @@ int FhgfsOps_rename(struct inode* inodeDirFrom, struct dentry* dentryFrom,
 
    struct FileEvent event = FILEEVENT_EMPTY;
    const struct FileEvent* eventSent = NULL;
+   CacheObjectMetadata fromDirCacheMeta = { .cacheId = CACHE_ID_NONE };
+   fhgfs_stat fromDirPostOpStat;
+   CacheObjectMetadata toDirCacheMeta = { .cacheId = CACHE_ID_NONE };
+   fhgfs_stat toDirPostOpStat;
 
 #ifdef KERNEL_HAS_RENAME_FLAGS
    if (flags != 0)
@@ -2346,13 +2526,15 @@ int FhgfsOps_rename(struct inode* inodeDirFrom, struct dentry* dentryFrom,
    }
 
    renameRes = FhgfsOpsRemoting_rename(app, oldName, oldLen, entryType, fromDirInfo,
-      newName, newLen, toDirInfo, eventSent);
+      newName, newLen, toDirInfo, eventSent, &fromDirCacheMeta, &fromDirPostOpStat,
+      &toDirCacheMeta, &toDirPostOpStat);
    if(renameRes != FhgfsOpsErr_SUCCESS)
    {
       int logLevel = Log_NOTICE;
       const EntryInfo* fromEntryInfo = FhgfsInode_getEntryInfo(fhgfsFromEntryInode);
 
-      if( (renameRes == FhgfsOpsErr_PATHNOTEXISTS) || (renameRes == FhgfsOpsErr_INUSE) )
+      if( (renameRes == FhgfsOpsErr_PATHNOTEXISTS) || (renameRes == FhgfsOpsErr_INUSE)
+            || (renameRes == FhgfsOpsErr_SPLITMIRRORSTATE) )
          logLevel = Log_DEBUG; // don't bother user with non-error messages
 
       if (renameRes == FhgfsOpsErr_EXISTS &&
@@ -2368,21 +2550,29 @@ int FhgfsOps_rename(struct inode* inodeDirFrom, struct dentry* dentryFrom,
    }
    else
    { // remote success
-      inode_timespec ts = current_fs_time(sb);
-      inode_set_mc_time(inodeDirTo, ts);
-      inode_set_mc_time(inodeDirFrom, ts);
-      inode_set_ctime_to_ts(fromEntryInode, ts);
+      inode_set_ctime_to_ts(fromEntryInode, current_fs_time(sb));
 
       FhgfsInode_updateEntryInfoOnRenameUnlocked(fhgfsFromEntryInode, toDirInfo, newName);
-      //set inode as valid after update
-      FhgfsInode_setCacheValidUnlocked(fhgfsFromEntryInode); //entryInfoLock already held
-
    }
 
    FhgfsInode_entryInfoWriteUnlock(fhgfsFromEntryInode);   // UNLOCK EntryInfo (renamed file dir)
+
+   if (renameRes == FhgfsOpsErr_SUCCESS)
+   {
+      Dentry_detachCacheObjectForMutation(dentryFrom);
+      Dentry_detachCacheObjectForMutation(dentryTo);
+   }
+
    if (fhgfsFromDirInode != fhgfsToDirInode)
       FhgfsInode_entryInfoReadUnlock(fhgfsToDirInode);   // UNLOCK ToDirEntryInfo
    FhgfsInode_entryInfoReadUnlock(fhgfsFromDirInode); // UNLOCK FromDirEntryInfo
+
+   if (renameRes == FhgfsOpsErr_SUCCESS)
+   {  // after the unlocks: the update helper takes the entryInfo write lock
+      __FhgfsOps_updateParentDir(app, inodeDirFrom, &fromDirCacheMeta, &fromDirPostOpStat);
+      if (inodeDirTo != inodeDirFrom)
+         __FhgfsOps_updateParentDir(app, inodeDirTo, &toDirCacheMeta, &toDirPostOpStat);
+   }
 
    LOG_DEBUG_FORMATTED(log, Log_DEBUG, logContext, "remoting complete. result: %d", (int)renameRes);
 
@@ -2398,6 +2588,11 @@ int FhgfsOps_rename(struct inode* inodeDirFrom, struct dentry* dentryFrom,
             fromDirInfo->entryID, oldName, toDirInfo->entryID, newName, fromEntryInfo->entryID);
       retVal = -EXDEV;
    }
+
+   // SPLITMIRRORSTATE is the meta guard against moving a file with a non-inlined inode across the mirror
+   // boundary (RenameV2MsgEx::renameFile). Surface it as EXDEV so mv/coreutils fall back to copy+unlink.
+   if (renameRes == FhgfsOpsErr_SPLITMIRRORSTATE)
+      retVal = -EXDEV;
 
    // clean-up
 
@@ -2486,6 +2681,55 @@ void FhgfsOps_destroyInodeCache(void)
       kmem_cache_destroy(FhgfsInodeCache);
 }
 
+/**
+ * VFS callback to test inode for equality.
+ * This function is called by ilookup5() (and possibly others) while
+ * holding the global inode_hash_lock.
+ * Returns nonzero on match.
+ */
+int __FhgfsOps_testInode(struct inode *cachedInode, void *data)
+{
+   FhgfsInode* fhgfsInode = BEEGFS_INODE(cachedInode);
+   FhgfsInodeComparisonInfo *cmp = data;
+   if(cachedInode->i_ino != cmp->inodeHash)
+      return 0;
+   return FhgfsInode_compareEntryID(fhgfsInode, cmp->entryID);
+}
+
+typedef struct FhgfsInodeCreateInfo FhgfsInodeCreateInfo;
+struct FhgfsInodeCreateInfo
+{
+   ino_t inodeHash;
+   EntryInfo entryInfo;
+};
+
+/* Similar callback but the void-pointer is a FhgfsInodeCreateInfo.
+ * Used together with __FhgfsOps_setInode_CreateInfo */
+static int __FhgfsOps_testInode_CreateInfo(struct inode *cachedInode, void *data)
+{
+   FhgfsInode* fhgfsInode = BEEGFS_INODE(cachedInode);
+   FhgfsInodeCreateInfo *cmp = data;
+   if(cachedInode->i_ino != cmp->inodeHash)
+      return 0;
+   return FhgfsInode_compareEntryID(fhgfsInode, cmp->entryInfo.entryID);
+}
+
+/**
+ * VFS callback for inode initialization.
+ * This function is called by iget5_locked() (and possibly others) while
+ * holding the global inode_hash_lock.
+ * Sets the identity keys used by __FhgfOps_testInode.
+ */
+static int __FhgfsOps_setInode_CreateInfo(struct inode *newInode, void *data)
+{
+   FhgfsInode* fhgfsInode = BEEGFS_INODE(newInode);
+   FhgfsInodeCreateInfo *cmp = data;
+   newInode->i_ino = cmp->inodeHash;
+   fhgfsInode->entryInfo = cmp->entryInfo; // "move"
+   return 0;
+}
+
+
 
 struct inode* FhgfsOps_alloc_inode(struct super_block *sb)
 {
@@ -2516,47 +2760,105 @@ void FhgfsOps_destroy_inode(struct inode* inode)
    kmem_cache_free(FhgfsInodeCache, inode);
 }
 
+// Apply stat data to the inode under session+version gating. Prevents a slow
+// stat fetch overwriting latest data.
+// invalVersion 0 means unversioned - an old meta, no watcher, or no recorded version.
+// Equal versions apply, because stat can also change the attribs (DYNATTRIBSOUTDATED case)
+// so stat can return version N and carry data of version N+1: meta samples the version before stat.
+// Data sent before the inode's current session existed is rejected regardless of version.
+//
+// This function is the SOLE committer of (co->version, co->valid) on the inode path.
+// Unversioned responses (invalVersion==0) apply the data but don't flip valid: we
+// have no version to tie the cached state to, so we can't claim it's current.
+// This covers CACHE_ID_NONE replies (no watcher / meta OOM) and the inlined-inode
+// fast path on meta where the stat snapshot predates the mint.
+//
+// Caller must hold inode->i_lock, to guard against other refreshers.
+static bool __FhgfsOps_tryApplyStatData(FhgfsInode* fhgfsInode, fhgfs_stat* fhgfsStat,
+   FhgfsIsizeHints* iSizeHints)
+{
+   CacheObject* co = fhgfsInode->co;
+
+   if (!co)
+   {
+      __FhgfsOps_applyStatDataToInodeUnlocked(fhgfsStat, iSizeHints, &fhgfsInode->vfs_inode);
+      return true;
+   }
+
+   {
+      BeeCacheSession* session = READ_ONCE(co->session);
+      if (session && BeeCacheSession_checkValid(session)
+            && (BeeCacheSession_getEpoch(session) > fhgfsStat->sessionEpoch
+               || (fhgfsStat->invalVersion != 0
+                  && fhgfsStat->invalVersion < (uint64_t) atomic64_read(&co->version))))
+         return false;
+   }
+
+   __FhgfsOps_applyStatDataToInodeUnlocked(fhgfsStat, iSizeHints, &fhgfsInode->vfs_inode);
+
+   spin_lock(&co->stateLock);
+   {
+      uint64_t stored = (uint64_t) atomic64_read(&co->version);
+      if (fhgfsStat->invalVersion != 0 && stored > fhgfsStat->invalVersion)
+      {
+         // Concurrent CacheObject_invalidate advanced past us. Data is applied
+         // but logically invalidated; leave valid=false, don't rewind version.
+      }
+      else if (fhgfsStat->invalVersion == 0)
+      {
+         spin_unlock(&co->stateLock);
+         return true;
+      }
+      else
+      {
+         if (fhgfsStat->invalVersion > stored)
+            atomic64_set(&co->version, fhgfsStat->invalVersion);
+         smp_store_release(&co->valid, true);
+      }
+   }
+   spin_unlock(&co->stateLock);
+   return true;
+}
+
 /**
- * Creates a new inode, inits it from the kstat, inits the ops (depending on the mode)
- * and hashes it.
+ * Core inode creation/update logic. Looks up or allocates an inode by inodeHash, applies
+ * fhgfsStat, sets up ops, and wires in a BeeCacheSession.
  *
- * Note: Make sure everything is set in the kstat _before_ you call this, because we hash
- * the inode in here (so it can be found and accessed by others when this method returns).
- * Note: Consider using the _instantiateInode()-wrapper instead of calling this directly for new
- * files/dirs.
- *
- * @param kstat must have a valid .ino (inode number)
+ * @param inodeHash hash key for iget5_locked and value for i_ino; callers are responsible for
+ *    computing this (typically FhgfsInode_generateInodeID, or BEEGFS_INODE_ROOT_INO for root)
  * @param dev set to 0 if not required (only used for special files)
- * @param entryInfoPtr contained strings will just be moved to the new inode or free'd in case of an
- * error (or cached inode), so don't access the given entryInfoPtr anymore after calling this.
- * @param parentNodeID: usually 0, except for NFS export callers, which needs it to connect dentries
- *    with their parents. By default dentries are connected to their parents, so usually this
- *    is not required (nfs is an exception).
- * @param metaVersion: set to 0 for root inode, otherwise to the value from stat
+ * @param entryInfo contained strings will just be moved to the new inode or free'd in case of an
+ *    error (or cached inode), so don't access the given entryInfo anymore after calling this.
+ * @param parentNodeID usually 0; NFS export callers pass the actual parent to reconnect dentries
  * @return NULL if not successful
  */
-struct inode* __FhgfsOps_newInodeWithParentID(struct super_block* sb, struct kstat* kstat,
-   dev_t dev, EntryInfo* entryInfo, NumNodeID parentNodeID, FhgfsIsizeHints* iSizeHints, unsigned int metaVersion)
+struct inode* __FhgfsOps_newInodeWithExplicitHash(struct super_block *sb, fhgfs_stat *fhgfsStat,
+   uint64_t inodeHash, dev_t dev, EntryInfo* entryInfo, NumNodeID parentNodeID,
+   FhgfsIsizeHints* iSizeHints)
 {
    App* app = FhgfsOps_getApp(sb);
    Config* cfg = App_getConfig(app);
-
+   int metaVersion = fhgfsStat->metaVersion;
    FhgfsInode* fhgfsInode;
+   uint32_t oldMetaVersion;
+   const char* logContext = "__FhgfsOps_newInodeWithParentID";
 
-   FhgfsInodeComparisonInfo comparisonInfo =
+   FhgfsInodeCreateInfo createInfo =
    {
-      .inodeHash = kstat->ino, // pre-set by caller
-      .entryID = entryInfo->entryID,
+      .inodeHash = inodeHash,
+      .entryInfo = *entryInfo,
    };
-
 
    // check inode cache for an existing inode with this ID (and get it) or allocate a new one
 
-   struct inode* inode = iget5_locked(sb, kstat->ino,
-      __FhgfsOps_compareInodeID, __FhgfsOps_initNewInodeDummy, &comparisonInfo);
+   struct inode* inode = iget5_locked(sb, inodeHash,
+      __FhgfsOps_testInode_CreateInfo, __FhgfsOps_setInode_CreateInfo, &createInfo);
 
    if(unlikely(!inode || IS_ERR(inode) ) )
-      goto cleanup_entryInfo; // allocation of new inode failed
+   {
+      // allocation of new inode failed
+      goto cleanup_entryInfo;
+   }
 
    fhgfsInode = BEEGFS_INODE(inode);
    #if defined(KERNEL_HAS_IDMAPPED_MOUNTS)
@@ -2574,21 +2876,43 @@ struct inode* __FhgfsOps_newInodeWithParentID(struct super_block* sb, struct kst
       FhgfsInode_entryInfoWriteLock(fhgfsInode); // LOCK EntryInfo
 
       FhgfsInode_updateEntryInfoUnlocked(fhgfsInode, entryInfo);
+      oldMetaVersion = fhgfsInode->metaVersion;
       fhgfsInode->metaVersion = metaVersion;  //set the metaVersion of new inode to match the meta version 
-      
       FhgfsInode_entryInfoWriteUnlock(fhgfsInode); // UNLOCK EntryInfo
+
+      //check for internal metadata changes
+      if (oldMetaVersion != metaVersion)
+      {  //metadata changed while we had no dentry, so we set pattern as stale
+         if (FhgfsInode_getIsFileOpen(fhgfsInode, true )) // setPatternToStale= true
+         {
+            //existing file handle found, mark the inode as bad to prevent stale pattern access
+            //added as a precaution but should not happen
+            umode_t savedMode = inode->i_mode; // save mode
+            make_bad_inode(inode);
+            inode->i_mode = savedMode; // restore mode
+
+            FhgfsOpsHelper_logOpMsg(Log_WARNING, app, NULL, inode, logContext,
+               "Blocked access to inode due to unexpected inode access during cache invalidation");
+
+            // invalidate cached pages
+            if(!S_ISDIR(inode->i_mode) )
+            {
+               invalidate_remote_inode(inode);
+            }
+            goto outNoCleanUp; //inode is bad, do not apply stat data
+         }
+      }
 
       spin_lock(&inode->i_lock);
 
-      __FhgfsOps_applyStatDataToInodeUnlocked(kstat, iSizeHints, inode); // already locked
+      if (!__FhgfsOps_tryApplyStatData(fhgfsInode, fhgfsStat, iSizeHints) )
+      { // a concurrent refresher already applied newer attrs, leave them and its VALID decision
+         spin_unlock(&inode->i_lock);
+         goto outNoCleanUp;
+      }
+
       Time_setToNow(&fhgfsInode->dataCacheTime);
       spin_unlock(&inode->i_lock);
-
-      //set inode as valid after update
-      if (!FhgfsInode_isCacheValid(fhgfsInode, inode->i_mode, cfg))
-      {
-         FhgfsInode_setCacheValid(fhgfsInode);
-      }
 
       goto outNoCleanUp; // we found a matching existing inode => no init needed
    }
@@ -2600,22 +2924,23 @@ struct inode* __FhgfsOps_newInodeWithParentID(struct super_block* sb, struct kst
    // init this fresh new inode...
 
    // no one can access inode yet => unlocked
-   __FhgfsOps_applyStatDataToInodeUnlocked(kstat, iSizeHints, inode);
+   __FhgfsOps_applyStatDataToInodeUnlocked(fhgfsStat, iSizeHints, inode);
 
-   /* inode is still I_NEW, so no other thread can access it yet */
+   // a new inode has no pages, so its page cache matches the attributes just applied
+   #if defined(KERNEL_HAS_INODE_MTIME)
+   fhgfsInode->pagesMTime = inode->i_mtime.tv_sec;
+   #else
+   fhgfsInode->pagesMTime = inode_get_mtime_sec(inode);
+   #endif
+   fhgfsInode->pagesSize = i_size_read(inode);
+
    fhgfsInode->metaVersion = metaVersion;
-
-
-   inode->i_ino = kstat->ino; // pre-set by caller
 
    inode->i_flags |= S_NOATIME | S_NOCMTIME; // timestamps updated by server
 
    mapping_set_gfp_mask(&inode->i_data, GFP_USER); // avoid highmem for page cache pages
 
-   // move values (no actual string copy)
-   fhgfsInode->entryInfo = *entryInfo;
-
-   switch (kstat->mode & S_IFMT)
+   switch (fhgfsStat->mode & S_IFMT)
    {
       case S_IFREG: // regular file
       {
@@ -2657,11 +2982,9 @@ struct inode* __FhgfsOps_newInodeWithParentID(struct super_block* sb, struct kst
       default: // pipes and other special files
       {
          inode->i_op = App_getSpecialInodeOps(app);
-         init_special_inode(inode, kstat->mode, dev);
+         init_special_inode(inode, fhgfsStat->mode, dev);
       } break;
    }
-   //set new inode to valid
-   FhgfsInode_setCacheValid(fhgfsInode);
 
    unlock_new_inode(inode); // remove I_NEW flag, so the inode can be accessed by others
 
@@ -2675,6 +2998,23 @@ cleanup_entryInfo:
    // found an existing inode
 outNoCleanUp:
    return inode;
+}
+
+struct inode* __FhgfsOps_newInode(struct super_block *sb, fhgfs_stat *fhgfsStat, dev_t dev,
+   EntryInfo* entryInfo, FhgfsIsizeHints* iSizeHints)
+{
+   NumNodeID parentNodeID = {0};
+   uint64_t inodeHash = FhgfsInode_generateInodeID(sb, entryInfo->entryID, strlen(entryInfo->entryID));
+   return __FhgfsOps_newInodeWithExplicitHash(sb, fhgfsStat, inodeHash, dev, entryInfo, parentNodeID,
+      iSizeHints);
+}
+
+struct inode* __FhgfsOps_newInodeSB(struct super_block *sb, fhgfs_stat *fhgfsStat,
+   dev_t dev, EntryInfo* entryInfo, FhgfsIsizeHints* iSizeHints)
+{
+   NumNodeID parentNodeID = {0};
+   return __FhgfsOps_newInodeWithExplicitHash(sb, fhgfsStat, BEEGFS_INODE_ROOT_INO, dev, entryInfo,
+      parentNodeID, iSizeHints);
 }
 
 /**
@@ -2710,6 +3050,7 @@ int __FhgfsOps_instantiateInode(struct dentry* dentry, EntryInfo* entryInfo, fhg
    fhgfs_stat fhgfsStatInternal;
    fhgfs_stat* actualStatInfo; // points either external given or internal stat data
    FhgfsOpsErr statRes = FhgfsOpsErr_SUCCESS;
+   CacheId localStatCid = CACHE_ID_NONE;
 
    FhgfsOpsHelper_logOpDebug(app, dentry, NULL, logContext, "(%s)",
       fhgfsStat ? "with stat info" : "without stat info");
@@ -2723,7 +3064,8 @@ int __FhgfsOps_instantiateInode(struct dentry* dentry, EntryInfo* entryInfo, fhg
 
       FhgfsInode_initIsizeHints(NULL, iSizeHints);
 
-      statRes = FhgfsOpsRemoting_statDirect(app, entryInfo, &fhgfsStatInternal);
+      statRes = FhgfsOpsRemoting_statAndGetParentInfo(app, entryInfo,
+         &fhgfsStatInternal, NULL, NULL, &localStatCid);
    }
 
 
@@ -2735,18 +3077,9 @@ int __FhgfsOps_instantiateInode(struct dentry* dentry, EntryInfo* entryInfo, fhg
    }
    else
    { // success (entry exists on server or was already given by caller)
-      struct kstat kstat;
       struct inode* newInode;
-      unsigned int metaVersion = actualStatInfo->metaVersion;
       /* d_parent is always set for dentries in the tree; for root, d_parent == dentry */
-      const struct inode *ns_anchor = d_inode(dentry->d_parent);
-
-      OsTypeConv_kstatFhgfsToOs(ns_anchor, actualStatInfo, &kstat);
-
-      kstat.ino = FhgfsInode_generateInodeID(dentry->d_sb, entryInfo->entryID,
-         strlen(entryInfo->entryID) );
-
-      newInode = __FhgfsOps_newInode(dentry->d_sb, &kstat, 0, entryInfo, iSizeHints, metaVersion);
+      newInode = __FhgfsOps_newInode(dentry->d_sb, actualStatInfo, 0, entryInfo, iSizeHints);
       if(unlikely(!newInode || IS_ERR(newInode) ) )
          retVal = IS_ERR(newInode) ? PTR_ERR(newInode) : -EACCES;
       else
@@ -2771,54 +3104,15 @@ int __FhgfsOps_instantiateInode(struct dentry* dentry, EntryInfo* entryInfo, fhg
             FhgfsXAttr_init_security(newInode, dentry->d_parent->d_inode, &dentry->d_name);
 
          d_instantiate(dentry, newInode);
+
+         // If this function issued the stat itself, attach the CacheObject
+         // subscribed by that stat. No-op when localStatCid == CACHE_ID_NONE.
+         FhgfsInode_updateCacheObjectFromRPC(BEEGFS_INODE(newInode), app, localStatCid,
+            actualStatInfo->invalVersion, actualStatInfo->sessionEpoch);
       }
    }
 
    return retVal;
-}
-
-/**
- * Compare ID of given cachedInode with ID from comparison info arg.
- * This is called by iget5_locked() to make sure that we don't have an instance of a given inode
- * already (e.g. due to a hardlink or from an NFS handle) before we allocate a new one.
- *
- * Note: This is called with a spin_lock (inode_hash_lock) held, so we may not sleep.
- *
- * @param voidComparisonInfo opaque data pointer as passed to iget5_locked.
- * @return 0 if IDs don't match, !=0 on match.
- */
-int __FhgfsOps_compareInodeID(struct inode* cachedInode, void* voidComparisonInfo)
-{
-   FhgfsInodeComparisonInfo* comparisonInfo = voidComparisonInfo;
-
-   if(cachedInode->i_ino != comparisonInfo->inodeHash)
-   { // entryID string hashes don't match
-
-      return 0;
-   }
-   else
-   { // inode hashes match => compare entryID strings
-
-      FhgfsInode* fhgfsInode = BEEGFS_INODE(cachedInode);
-      const char* searchEntryID = comparisonInfo->entryID;
-
-      return FhgfsInode_compareEntryID(fhgfsInode, searchEntryID);
-   }
-
-}
-
-/**
- * A dummy (to be passed to iget5_locked() ), which actually does nothing.
- *
- * We prefer to do initialization afterwards on the new inode (which is safe, because the inode
- * is still marked as new after iget5_locked returns). This method is called with the
- * inode_hash_lock spin lock held and we don't want to keep that lock longer than necessary.
- *
- * @return 0 on success, !=0 on error (specific error code is not checked by calling code).
- */
-int __FhgfsOps_initNewInodeDummy(struct inode* newInode, void* newInodeInfo)
-{
-   return 0;
 }
 
 
@@ -2862,6 +3156,50 @@ int __FhgfsOps_flushInodeFileCache(App* app, struct inode* inode)
    return 0;
 }
 
+
+/**
+ * Apply the post-op stat data from a mutation's response like a refetch applies a stat (version
+ * check, page cache), just without the RPC. If it is not the inode's current state afterwards
+ * (rejected for newer data, a newer invalidation, or an error), invalidate instead, so that local
+ * changes made before cannot stay valid.
+ *
+ * @param iSizeHints initialized before the mutation's RPC; NULL for directories
+ */
+void FhgfsOps_applyPostOpStat(App* app, struct inode* inode, const CacheObjectMetadata* cacheMeta,
+   fhgfs_stat* postOpStat, FhgfsIsizeHints* iSizeHints)
+{
+   CacheObject* co;
+
+   postOpStat->invalVersion = cacheMeta->version;
+   postOpStat->sessionEpoch = cacheMeta->sessionEpoch;
+
+   FhgfsInode_doUpdateCacheObjectFromRPC(BEEGFS_INODE(inode), app, cacheMeta->cacheId,
+      cacheMeta->version, cacheMeta->sessionEpoch, true);
+
+   if (!__FhgfsOps_refreshInode(app, inode, postOpStat, iSizeHints) )
+   {
+      co = READ_ONCE(BEEGFS_INODE(inode)->co);
+      if (!co || (CacheObject_isValid(co)
+            && (uint64_t) atomic64_read(&co->version) == cacheMeta->version) )
+         return;
+   }
+
+   FhgfsInode_invalidateCache(BEEGFS_INODE(inode));
+}
+
+/**
+ * After our own change in directory dir: apply the meta's post-op stat of dir if it sent one,
+ * otherwise only set its times locally (the meta's invalidation then refetches it).
+ */
+static void __FhgfsOps_updateParentDir(App* app, struct inode* dir,
+   const CacheObjectMetadata* cacheMeta, fhgfs_stat* postOpStat)
+{
+   if (cacheMeta->cacheId == CACHE_ID_NONE)
+      inode_set_mc_time(dir, current_fs_time(dir->i_sb));
+   else
+      FhgfsOps_applyPostOpStat(app, dir, cacheMeta, postOpStat, NULL);
+}
+
 /**
  * Called when we want to check whether the inode has changed on the server (or to update
  * the inode attribs after we've made changes to a file/dir).
@@ -2883,7 +3221,6 @@ int __FhgfsOps_doRefreshInode(App* app, struct inode* inode, fhgfs_stat* fhgfsSt
    Config* cfg = App_getConfig(app);
 
    int retVal = 0;
-   struct kstat kstat;
    int flushRes;
    FhgfsOpsErr statRes;
    FhgfsInode* fhgfsInode = BEEGFS_INODE(inode);
@@ -2897,19 +3234,17 @@ int __FhgfsOps_doRefreshInode(App* app, struct inode* inode, fhgfs_stat* fhgfsSt
    unsigned cacheElapsedMS;
    bool mtimeSizeInvalidate;
    bool timeoutInvalidate;
+   bool applyAttrs;
+   fhgfs_stat fhgfsStatInternal;
 
    FhgfsOpsHelper_logOpDebug(app, NULL, inode, logContext, "(%s)",
       fhgfsStat ? "with stat info" : "without stat info");
 
    IGNORE_UNUSED_VARIABLE(logContext);
 
-   if(fhgfsStat)
-   { // stat info given by caller => no remoting needed
-      OsTypeConv_kstatFhgfsToOs(inode, fhgfsStat, &kstat);
-   }
-   else
+   if (fhgfsStat == NULL)
    { // no stat info given by caller => get it from server
-      fhgfs_stat fhgfsStatInternal;
+      CacheId statCid = CACHE_ID_NONE;
 
       if (likely(!noFlush) )
       {  // flush file contents for correct stat size
@@ -2920,38 +3255,49 @@ int __FhgfsOps_doRefreshInode(App* app, struct inode* inode, fhgfs_stat* fhgfsSt
 
       FhgfsInode_initIsizeHints(fhgfsInode, iSizeHints);
 
-      FhgfsInode_entryInfoReadLock(fhgfsInode); // LOCK EntryInfo
+      {
+         FhgfsInode_entryInfoReadLock(fhgfsInode); // LOCK EntryInfo
 
-      statRes = FhgfsOpsRemoting_statDirect(app, FhgfsInode_getEntryInfo(fhgfsInode),
-         &fhgfsStatInternal);
+         statRes = FhgfsOpsRemoting_statAndGetParentInfo(app,
+            FhgfsInode_getEntryInfo(fhgfsInode), &fhgfsStatInternal, NULL, NULL, &statCid);
 
-      FhgfsInode_entryInfoReadUnlock(fhgfsInode); // UNLOCK EntryInfo
+         FhgfsInode_entryInfoReadUnlock(fhgfsInode); // UNLOCK EntryInfo
 
-      if(statRes != FhgfsOpsErr_SUCCESS)
+      }
+
+      // (Re)install / re-key the CacheObject subscribed by the stat.
+      // Must run outside entryInfoReadLock — the helper takes the write lock.
+      if (statRes == FhgfsOpsErr_SUCCESS)
+      {
+         FhgfsInode_updateCacheObjectFromRPC(fhgfsInode, app, statCid,
+            fhgfsStatInternal.invalVersion, fhgfsStatInternal.sessionEpoch);
+      }
+      else
       { // error or entry doesn't exist anymore
          retVal = FhgfsOpsErr_toSysErr(statRes);
          goto cleanup;
       }
 
-      OsTypeConv_kstatFhgfsToOs(inode, &fhgfsStatInternal, &kstat);
+      fhgfsStat = &fhgfsStatInternal;
    }
 
    // stat succeeded, so the entry still exists
 
    if(inode->i_ino == BEEGFS_INODE_ROOT_INO)
    { // root node deserves special handling (less checking)
-      __FhgfsOps_applyStatDataToInode(&kstat, NULL, inode);
-      //set inode as valid after update
-      if (!FhgfsInode_isCacheValid(fhgfsInode, inode->i_mode, app->cfg))
-      {
-         FhgfsInode_setCacheValid(fhgfsInode);
-      }
+      spin_lock(&inode->i_lock); // I _ L O C K
+
+      // tryApplyStatData's return value is only relevant when there's a
+      // peer refresher competing for the same inode — see non-root path below.
+      (void) __FhgfsOps_tryApplyStatData(fhgfsInode, fhgfsStat, NULL);
+      spin_unlock(&inode->i_lock); // I _ U N L O C K
+
       goto cleanup;
    }
 
    // check whether entry is still the same object type
 
-   if(unlikely( (inode->i_mode & S_IFMT) != (kstat.mode & S_IFMT) ) )
+   if(unlikely( (inode->i_mode & S_IFMT) != (fhgfsStat->mode & S_IFMT) ) )
    { // object type changed => limit damage by marking it as bad
 
       /* note: this is quite impossible since we're verifying by entryID and an ID should
@@ -2986,16 +3332,23 @@ int __FhgfsOps_doRefreshInode(App* app, struct inode* inode, fhgfs_stat* fhgfsSt
    #endif
    oldSize = i_size_read(inode);
 
-   __FhgfsOps_applyStatDataToInodeUnlocked(&kstat, iSizeHints, inode);
+   // A rejected version means a concurrent refresher already applied newer attrs: discard the stat
+   // The page-cache decision below still runs either way,
+   // needed because newInodeWithExplicitHash() never drops page cache
 
-   // compare previous size/mtime to detect modifications by other clients
+   applyAttrs = __FhgfsOps_tryApplyStatData(fhgfsInode, fhgfsStat, iSizeHints);
+
+   // compare previous size/mtime to detect modifications by other clients. After an apply read
+   // what actually landed (isize policy can hold i_size back); otherwise read the fetched values.
 
    #if defined(KERNEL_HAS_INODE_MTIME)
-   mtimeSizeInvalidate =
-      (inode->i_mtime.tv_sec != oldMTime) || (i_size_read(inode) != oldSize);
+   mtimeSizeInvalidate = applyAttrs
+      ? ((inode->i_mtime.tv_sec != oldMTime) || (i_size_read(inode) != oldSize))
+      : ((fhgfsStat->mtime.tv_sec != oldMTime) || (fhgfsStat->size != oldSize));
    #else
-   mtimeSizeInvalidate =
-      (inode_get_mtime_sec(inode) != oldMTime) || (i_size_read(inode) != oldSize);
+   mtimeSizeInvalidate = applyAttrs
+      ? ((inode_get_mtime_sec(inode) != oldMTime) || (i_size_read(inode) != oldSize))
+      : ((fhgfsStat->mtime.tv_sec != oldMTime) || (fhgfsStat->size != oldSize));
    #endif
    cacheElapsedMS = Time_elapsedMS(&fhgfsInode->dataCacheTime);
    timeoutInvalidate = cacheElapsedMS > Config_getTunePageCacheValidityMS(cfg);
@@ -3007,18 +3360,18 @@ int __FhgfsOps_doRefreshInode(App* app, struct inode* inode, fhgfs_stat* fhgfsSt
       spin_lock(&inode->i_lock); // I _ R E L O C K
    }
 
+   if (!applyAttrs)
+   { // nothing of ours landed: do not stamp the cache time, nor commit VALID over the winner's
+      spin_unlock(&inode->i_lock); // I _ U N L O C K
+      goto cleanup;
+   }
+
    // update the dataCacheTime because we've either invalidated the inode, or
    // we've seen the mtime and size have not changed and the timeout compared to
    // tunePageCacheBufferMS has not timed out either.  
 
-   Time_setToNow(&fhgfsInode->dataCacheTime); 
+   Time_setToNow(&fhgfsInode->dataCacheTime);
    spin_unlock(&inode->i_lock); // I _ U N L O C K
-
-   //set inode as valid after update
-   if (!FhgfsInode_isCacheValid(fhgfsInode, inode->i_mode, cfg))
-   {
-      FhgfsInode_setCacheValid(fhgfsInode);
-   }
 
    // drop ACL caches as ACLs might have been updated
    if (Config_getSysACLsRevalidate(cfg) == ACLSREVALIDATE_Cache) {
@@ -3067,4 +3420,145 @@ int __FhgfsOps_revalidateMapping(App* app, struct inode* inode)
       return __FhgfsOps_refreshInode(app, inode, NULL, &iSizeHints);
 
    return 0;
+}
+
+
+
+
+
+
+
+static void __FhgfsOps_applyStatAttribsToInode(fhgfs_stat* fhgfsStat, struct inode* outInode)
+{
+   App* app = FhgfsOps_getApp(outInode->i_sb);
+   Config* cfg = App_getConfig(app);
+   struct user_namespace* ns = FhgfsInode_getUserns(outInode);
+
+   outInode->i_mode = fhgfsStat->mode;
+   outInode->i_uid = make_kuid(ns, fhgfsStat->uid);
+   outInode->i_gid = make_kgid(ns, fhgfsStat->gid);
+   inode_set_atime_to_ts(outInode, fhgfsStat->atime);
+   inode_set_mtime_to_ts(outInode, fhgfsStat->mtime);
+   inode_set_ctime_to_ts(outInode, fhgfsStat->ctime);
+   set_nlink(outInode, fhgfsStat->nlink);
+   outInode->i_blkbits = Config_getTuneInodeBlockBits(cfg);
+}
+
+/**
+ * Note: Caller must hold i_lock.
+ *
+ * @param iSizeHints might be NULL
+ */
+static void __FhgfsOps_applyStatSizeToInode(fhgfs_stat* fhgfsStat, FhgfsIsizeHints* iSizeHints,
+   struct inode* inOutInode)
+{
+   FhgfsInode* fhgfsInode = BEEGFS_INODE(inOutInode);
+
+   if (S_ISREG(inOutInode->i_mode) && FhgfsInode_getHasPageWriteFlag(fhgfsInode) )
+   {
+      loff_t oldSize = i_size_read(inOutInode);
+      uint64_t lastWriteBackOrIsizeWriteTime;
+
+      /* We don't allow to decrease the file size in paged mode, as
+       * this may/will cause data corruption (zeros/holes instead of real data).
+       * The detection when to apply the server i_size is rather complex. */
+      if (oldSize > fhgfsStat->size)
+      {
+         if (FhgfsInode_getNoIsizeDecrease(fhgfsInode) )
+            return;
+
+         // there are current write-back threads running
+         if (FhgfsInode_getWriteBackCounter(fhgfsInode) )
+            return;
+
+         // must be read after reading the write-back counter
+         lastWriteBackOrIsizeWriteTime = FhgfsInode_getLastWriteBackOrIsizeWriteTime(fhgfsInode);
+
+         if (iSizeHints)
+         {
+            if (iSizeHints->ignoreIsize)
+               return; // iSizeHints tells us to ignore the value
+
+            if (time_after_eq((unsigned long) lastWriteBackOrIsizeWriteTime,
+                           (unsigned long) iSizeHints->timeBeforeRemoteStat) )
+               return; /* i_size was updated or a writeback thread finished after we send the
+                        * remote stat call, so concurrent stat/isize updates and we need to ignore
+                          the remote value. */
+         }
+
+          #ifdef BEEGFS_DEBUG
+          {
+             static bool didLog = false;
+
+             if (!didLog)
+             {
+                didLog = true;
+                printk_fhgfs(KERN_WARNING,
+                   "%s: Warn-once: (possibly valid) isize-shrink oldSize: %lld newSize: %lld "
+                   "lastWBTime: %llu, timeBeforeRemote; %llu\n",
+                   __func__, oldSize, fhgfsStat->size, lastWriteBackOrIsizeWriteTime,
+                   iSizeHints->timeBeforeRemoteStat);
+                dump_stack();
+             }
+          }
+          #endif
+      }
+   }
+   else if (S_ISREG(inOutInode->i_mode) && iSizeHints && i_size_read(inOutInode) > fhgfsStat->size)
+   {  // buffered mode: keep i_size from writes the remote stat may have missed, like paged mode.
+      // Lookups init the hints without the inode, so also check the write buffer here.
+      App* app = FhgfsOps_getApp(inOutInode->i_sb);
+      uint64_t lastIsizeWriteTime = FhgfsInode_getLastWriteBackOrIsizeWriteTime(fhgfsInode);
+
+      if (Config_getSysRemoteInvalEnabled(app->cfg) && !App_getInvalWatchFallback(app)
+            && (iSizeHints->ignoreIsize
+               || READ_ONCE(fhgfsInode->fileCacheBuffer.bufType) == FileBufferType_WRITE
+               || time_after_eq((unsigned long) lastIsizeWriteTime,
+                  (unsigned long) iSizeHints->timeBeforeRemoteStat) ) )
+         return;
+   }
+
+   i_size_write(inOutInode, fhgfsStat->size);
+   inOutInode->i_blocks = fhgfsStat->blocks;
+}
+
+/**
+ * Note: acquires i_lock spinlock to protect i_size and i_blocks
+ */
+void __FhgfsOps_applyStatDataToInode(fhgfs_stat *fhgfsStat, FhgfsIsizeHints* iSizeHints,
+   struct inode* outInode)
+{
+   __FhgfsOps_applyStatAttribsToInode(fhgfsStat, outInode);
+
+   spin_lock(&outInode->i_lock); // I _ L O C K
+
+   __FhgfsOps_applyStatSizeToInode(fhgfsStat, iSizeHints, outInode);
+
+   spin_unlock(&outInode->i_lock); // I _ U N L O C K
+}
+
+/**
+ * Note: Caller must hold i_lock.
+ */
+void __FhgfsOps_applyStatDataToInodeUnlocked(fhgfs_stat *fhgfsStat, FhgfsIsizeHints* iSizeHints,
+   struct inode* outInode)
+{
+   __FhgfsOps_applyStatAttribsToInode(fhgfsStat, outInode);
+   __FhgfsOps_applyStatSizeToInode(fhgfsStat, iSizeHints, outInode);
+}
+
+
+
+bool __FhgfsOps_isPagedMode(struct super_block* sb)
+{
+   App* app = FhgfsOps_getApp(sb);
+   Config* cfg = App_getConfig(app);
+
+   if (Config_getTuneFileCacheTypeNum(cfg) == FILECACHETYPE_Paged)
+      return true;
+
+   if (Config_getTuneFileCacheTypeNum(cfg) == FILECACHETYPE_Native)
+      return true;
+
+   return false;
 }

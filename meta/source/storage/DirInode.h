@@ -6,7 +6,7 @@
 #include <common/storage/Path.h>
 #include <common/storage/StorageDefinitions.h>
 #include <common/storage/StorageErrors.h>
-#include <common/threading/UniqueRWLock.h>
+#include <common/threading/RWLockGuard.h>
 #include <common/storage/StatData.h>
 #include <common/Common.h>
 #include "DirEntryStore.h"
@@ -169,7 +169,6 @@ class DirInode
          DirEntry* overWriteEntry);
 
       static bool removeStoredMetaData(const std::string& id);
-      static bool removeStoredMetaDataDir(const std::string& id);
       static bool removeStoredMetaDataFile(const std::string& id, bool isBuddyMirrored);
 
       FhgfsOpsErr refreshMetaInfoUnlocked();
@@ -267,15 +266,8 @@ class DirInode
        */
       bool getDentry(const std::string& entryName, DirEntry& outEntry)
       {
-         bool retVal;
-
-         SafeRWLock safeLock(&rwlock, SafeRWLock_READ);
-
-         retVal = getDentryUnlocked(entryName, outEntry);
-
-         safeLock.unlock();
-
-         return retVal;
+         RWLockGuard safeLock(rwlock, SafeRWLock_READ);
+         return getDentryUnlocked(entryName, outEntry);
       }
 
       /**
@@ -293,15 +285,8 @@ class DirInode
        */
       bool getDirDentry(const std::string& dirName, DirEntry& outEntry)
       {
-         bool retVal;
-
-         SafeRWLock safeLock(&rwlock, SafeRWLock_READ);
-
-         retVal = entries.getDirDentry(dirName, outEntry);
-
-         safeLock.unlock();
-
-         return retVal;
+         RWLockGuard safeLock(rwlock, SafeRWLock_READ);
+         return entries.getDirDentry(dirName, outEntry);
       }
 
       /*
@@ -309,15 +294,8 @@ class DirInode
        */
       bool getFileDentry(const std::string& fileName, DirEntry& outEntry)
       {
-         bool retVal;
-
-         SafeRWLock safeLock(&rwlock, SafeRWLock_READ);
-
-         retVal = entries.getFileDentry(fileName, outEntry);
-
-         safeLock.unlock();
-
-         return retVal;
+         RWLockGuard safeLock(rwlock, SafeRWLock_READ);
+         return entries.getFileDentry(fileName, outEntry);
       }
 
       /**
@@ -327,16 +305,8 @@ class DirInode
        */
       bool getEntryInfo(const std::string& entryName, EntryInfo& outEntryInfo)
       {
-
-         bool retVal;
-
-         SafeRWLock safeLock(&rwlock, SafeRWLock_READ);
-
-         retVal = this->entries.getEntryInfo(entryName, outEntryInfo);
-
-         safeLock.unlock();
-
-         return retVal;
+         RWLockGuard safeLock(rwlock, SafeRWLock_READ);
+         return this->entries.getEntryInfo(entryName, outEntryInfo);
       }
 
       /**
@@ -344,15 +314,8 @@ class DirInode
        */
       bool getDirEntryInfo(const std::string& dirName, EntryInfo& outEntryInfo)
       {
-         bool retVal;
-
-         SafeRWLock safeLock(&rwlock, SafeRWLock_READ);
-
-         retVal = entries.getDirEntryInfo(dirName, outEntryInfo);
-
-         safeLock.unlock();
-
-         return retVal;
+         RWLockGuard safeLock(rwlock, SafeRWLock_READ);
+         return entries.getDirEntryInfo(dirName, outEntryInfo);
       }
 
       /*
@@ -360,15 +323,8 @@ class DirInode
        */
       bool getFileEntryInfo(const std::string& fileName, EntryInfo& outEntryInfo)
       {
-         bool retVal;
-
-         SafeRWLock safeLock(&rwlock, SafeRWLock_READ);
-
-         retVal = entries.getFileEntryInfo(fileName, outEntryInfo);
-
-         safeLock.unlock();
-
-         return retVal;
+         RWLockGuard safeLock(rwlock, SafeRWLock_READ);
+         return entries.getFileEntryInfo(fileName, outEntryInfo);
       }
 
       const std::string& getID() const
@@ -378,27 +334,19 @@ class DirInode
 
       NumNodeID getOwnerNodeID()
       {
-         SafeRWLock safeLock(&rwlock, SafeRWLock_READ);
-
-         NumNodeID owner = ownerNodeID;
-
-         safeLock.unlock();
-
-         return owner;
+         RWLockGuard safeLock(rwlock, SafeRWLock_READ);
+         return ownerNodeID;
       }
 
       bool setOwnerNodeID(NumNodeID newOwner)
       {
          bool success = true;
 
-         SafeRWLock safeLock(&rwlock, SafeRWLock_WRITE);
+         RWLockGuard safeLock(rwlock, SafeRWLock_WRITE);
 
          bool loadSuccess = loadIfNotLoadedUnlocked();
          if (!loadSuccess)
-         {
-            safeLock.unlock();
             return false;
-         }
 
          NumNodeID oldOwner = this->ownerNodeID;
          this->ownerNodeID = newOwner;
@@ -410,19 +358,15 @@ class DirInode
             success = false;
          }
 
-         safeLock.unlock();
-
          return success;
       }
 
       void getParentInfo(std::string* outParentDirID, NumNodeID* outParentNodeID)
       {
-         SafeRWLock safeLock(&rwlock, SafeRWLock_READ);
+         RWLockGuard safeLock(rwlock, SafeRWLock_READ);
 
          *outParentDirID = this->parentDirID;
          *outParentNodeID = this->parentNodeID;
-
-         safeLock.unlock();
       }
 
       /**
@@ -461,7 +405,7 @@ class DirInode
 
       void setIsBuddyMirroredFlag(const bool isBuddyMirrored)
       {
-         UniqueRWLock lock(rwlock, SafeRWLock_WRITE);
+         RWLockGuard lock(rwlock, SafeRWLock_WRITE);
 
          if (isBuddyMirrored)
             featureFlags |= DIRINODE_FEATURE_BUDDYMIRRORED;
@@ -473,14 +417,12 @@ class DirInode
 
       FhgfsOpsErr setAndStoreIsBuddyMirrored(bool isBuddyMirrored)
       {
-         SafeRWLock safeLock(&rwlock, SafeRWLock_WRITE);
+         RWLockGuard safeLock(rwlock, SafeRWLock_WRITE);
 
          const FhgfsOpsErr result = setIsBuddyMirrored(isBuddyMirrored);
 
          if (result == FhgfsOpsErr_SUCCESS)
             storeUpdatedMetaDataUnlocked();
-
-         safeLock.unlock();
 
          return result;
       }
@@ -497,33 +439,20 @@ class DirInode
 
       bool getExclusive()
       {
-         SafeRWLock safeLock(&rwlock, SafeRWLock_READ);
-
-         bool retVal = this->exclusive;
-
-         safeLock.unlock();
-
-         return retVal;
+         RWLockGuard safeLock(rwlock, SafeRWLock_READ);
+         return this->exclusive;
       }
 
       void setExclusive(bool exclusive)
       {
-         SafeRWLock safeLock(&rwlock, SafeRWLock_WRITE);
-
+         RWLockGuard safeLock(rwlock, SafeRWLock_WRITE);
          this->exclusive = exclusive;
-
-         safeLock.unlock();
       }
 
       unsigned getUserID()
       {
-         SafeRWLock safeLock(&rwlock, SafeRWLock_READ);
-
-         unsigned retVal = this->statData.getUserID();
-
-         safeLock.unlock();
-
-         return retVal;
+         RWLockGuard safeLock(rwlock, SafeRWLock_READ);
+         return this->statData.getUserID();
       }
 
       unsigned getUserIDUnlocked()
@@ -533,48 +462,32 @@ class DirInode
 
       unsigned getGroupID()
       {
-         SafeRWLock safeLock(&rwlock, SafeRWLock_READ);
-
-         unsigned retVal = this->statData.getGroupID();
-
-         safeLock.unlock();
-
-         return retVal;
+         RWLockGuard safeLock(rwlock, SafeRWLock_READ);
+         return this->statData.getGroupID();
       }
 
       int getMode()
       {
-         SafeRWLock safeLock(&rwlock, SafeRWLock_READ);
-
-         int retVal = this->statData.getMode();
-
-         safeLock.unlock();
-
-         return retVal;
+         RWLockGuard safeLock(rwlock, SafeRWLock_READ);
+         return this->statData.getMode();
       }
 
       unsigned getNumHardlinks()
       {
-         SafeRWLock safeLock(&rwlock, SafeRWLock_READ);
-         unsigned retVal = this->statData.getNumHardlinks();
-         safeLock.unlock();
-         return retVal;
+         RWLockGuard safeLock(rwlock, SafeRWLock_READ);
+         return this->statData.getNumHardlinks();
       }
 
       size_t getNumSubEntries()
       {
-         SafeRWLock safeLock(&rwlock, SafeRWLock_READ);
+         RWLockGuard safeLock(rwlock, SafeRWLock_READ);
 
-         size_t retVal = numSubdirs + numFiles;
-
-         safeLock.unlock();
-
-         return retVal;
+         return numSubdirs + numFiles;
       }
 
       bool getIsLoaded()
       {
-         UniqueRWLock lock(rwlock, SafeRWLock_READ);
+         RWLockGuard lock(rwlock, SafeRWLock_READ);
          return isLoaded;
       }
 

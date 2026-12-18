@@ -45,7 +45,11 @@ void CreateInfo_init(App *app, struct inode *parentDirInode, const char *entryNa
 #endif
 {
    MountConfig *mountConfig = app->mountConfig;
-   umode_t newMode = (umode_t)mode & ~(umode_t)umask;
+   // Note: mode must NOT be pre-masked with umask here. When SB_POSIXACL is set (sysACLsEnabled),
+   // the VFS deliberately leaves mode unmasked and expects the filesystem to combine it with the
+   // parent's default ACL if one exists; only the metadata server can see that ACL, so umask must
+   // be applied there instead (see MkDirMsgEx.cpp / MetaStore::mkNewMetaFile).
+   umode_t newMode = (umode_t)mode;
    #ifdef LOG_DEBUG_MESSAGES
    Logger* log = App_getLogger(app);
    const char* logContext = "CreateInfo_init";

@@ -109,11 +109,6 @@ class ChunkFileInfo
          return false;
       }
 
-      int64_t getNumCompleteChunks() const
-      {
-         return numCompleteChunks;
-      }
-
       int64_t getNumChunks() const
       {
          /* note: chunkSize is a power of two, so "(dynAttribs.length & (chunkSize-1) )" equals

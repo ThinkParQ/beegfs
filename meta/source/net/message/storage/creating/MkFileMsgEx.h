@@ -12,7 +12,7 @@ class MkFileMsgEx : public MirroredMessage<MkFileMsg,
    std::tuple<FileIDLock, ParentNameLock, FileIDLock>>
 {
    public:
-      typedef ErrorAndEntryResponseState<MkFileRespMsg, NETMSGTYPE_MkFile> ResponseState;
+      typedef PostOpAndEntryResponseState<MkFileRespMsg, NETMSGTYPE_MkFile> ResponseState;
 
       MkFileMsgEx()
          : mkDetails({}, 0, 0, 0, 0, 0)
@@ -28,7 +28,7 @@ class MkFileMsgEx : public MirroredMessage<MkFileMsg,
       bool isMirrored() override { return getParentInfo()->getIsBuddyMirrored(); }
 
    private:
-      std::unique_ptr<ResponseState> executePrimary();
+      std::unique_ptr<ResponseState> executePrimary(ResponseContext& ctx);
       std::unique_ptr<ResponseState> executeSecondary();
       void forwardToSecondary(ResponseContext& ctx) override;
 

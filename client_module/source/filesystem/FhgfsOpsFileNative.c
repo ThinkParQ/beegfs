@@ -194,10 +194,16 @@ static int beegfs_release_range(struct file* filp, loff_t first, loff_t last)
    return 0;
 }
 
-static int beegfs_acquire_range(struct file* filp, loff_t first, loff_t last)
+static int beegfs_acquire_range(struct file* filp, loff_t first, loff_t last, bool isMmapPath)
 {
    App* app = FhgfsOps_getApp(file_dentry(filp)->d_sb);
+   struct inode* inode = file_inode(filp);
+   FhgfsInode* fhgfsInode = BEEGFS_INODE(inode);
    FhgfsIsizeHints iSizeHints;
+   bool conditionalInvalidate;
+   bool pagesCurrent;
+   time64_t mtime;
+   loff_t size;
    int err;
 
    // expand range to fit full pages
@@ -213,20 +219,48 @@ static int beegfs_acquire_range(struct file* filp, loff_t first, loff_t last)
                         // behaviour between write and wait.
    }
 
+   conditionalInvalidate = isMmapPath && !(filp->f_mode & FMODE_WRITE);
 
    err = beegfs_release_range(filp, first, last);
    if(err)
       return err;
 
-   err = __FhgfsOps_refreshInode(app, file_inode(filp), NULL, &iSizeHints);
+   err = __FhgfsOps_refreshInode(app, inode, NULL, &iSizeHints);
    if(err)
       return err;
 
+   // compare with the values of the last full invalidation: another refresh may
+   // already have applied a remote change without dropping mapped pages
+   spin_lock(&inode->i_lock);
+#if defined(KERNEL_HAS_INODE_MTIME)
+   mtime = inode->i_mtime.tv_sec;
+#else
+   mtime = inode_get_mtime_sec(inode);
+#endif
+   size = i_size_read(inode);
+   pagesCurrent = (mtime == fhgfsInode->pagesMTime) && (size == fhgfsInode->pagesSize);
+   spin_unlock(&inode->i_lock);
+
+   // Invalidation may be skipped for a read only mmap when mtime and file size are unchanged
+   // since the last full invalidation.
+   if (conditionalInvalidate && pagesCurrent)
+      return 0;
+
    err = invalidate_inode_pages2_range(filp->f_mapping, first >> PAGE_SHIFT, last >> PAGE_SHIFT);
-   return err;
+   if(err)
+      return err;
+
+   // a partial invalidation leaves stale pages outside the range, so only a full one is recorded
+   if (first == 0 && last == LLONG_MAX)
+   {
+      spin_lock(&inode->i_lock);
+      fhgfsInode->pagesMTime = mtime;
+      fhgfsInode->pagesSize = size;
+      spin_unlock(&inode->i_lock);
+   }
+
+   return 0;
 }
-
-
 
 static int beegfs_open(struct inode* inode, struct file* filp)
 {
@@ -269,7 +303,7 @@ static int beegfs_open(struct inode* inode, struct file* filp)
       AtomicInt_inc(&fhgfsInode->appendFDsOpen);
 
    if (mustAcquire)
-      err = beegfs_acquire_range(filp, 0, LLONG_MAX);
+      err = beegfs_acquire_range(filp, 0, LLONG_MAX, false);
 
    return err;
 }
@@ -552,7 +586,7 @@ static int beegfs_flock(struct file* filp, int cmd, struct file_lock* flock)
    {
       case F_RDLCK:
       case F_WRLCK:
-         err = beegfs_acquire_range(filp, 0, LLONG_MAX);
+         err = beegfs_acquire_range(filp, 0, LLONG_MAX, false);
          break;
 
       case F_UNLCK:
@@ -578,7 +612,7 @@ static int beegfs_lock(struct file* filp, int cmd, struct file_lock* flock)
    {
       case F_RDLCK:
       case F_WRLCK:
-         err = beegfs_acquire_range(filp, flock->fl_start, flock->fl_end);
+         err = beegfs_acquire_range(filp, flock->fl_start, flock->fl_end, false);
          break;
 
       case F_UNLCK:
@@ -600,7 +634,7 @@ static int beegfs_mmap(struct file* filp, struct vm_area_struct* vma)
    FhgfsOpsHelper_logOp(5, app, file_dentry(filp), file_inode(filp), __func__);
    IGNORE_UNUSED_VARIABLE(app);
 
-   err = beegfs_acquire_range(filp, 0, LLONG_MAX);
+   err = beegfs_acquire_range(filp, 0, LLONG_MAX, true);
    if(err)
       return err;
 
@@ -750,16 +784,40 @@ static int beegfs_wps_prepare(struct beegfs_writepages_state* state, loff_t* off
 
    if(pvr_present(state->pages[0]) )
    {
+      loff_t isize = i_size_read(state->pages[0]->mapping->host);
       *offset = page_offset(state->pages[0]) + pvr_get_first(state->pages[0]);
 
       for(i = 0; i < state->nr_pages; i++)
       {
          struct page* page = state->pages[i];
          unsigned length;
+         unsigned pvrFirst = pvr_get_first(page);
+         unsigned pvrLast = pvr_get_last(page);
+         loff_t rangeFirst = page_offset(page) + pvrFirst; // file offset of first dirty byte
+         loff_t rangeLast = page_offset(page) + pvrLast;   // file offset of last dirty byte
 
-         length = pvr_get_last(page) - pvr_get_first(page) + 1;
+         /*
+          * An mmap write can dirty a complete page, including bytes beyond EOF.
+          * POSIX mmap() requires that modified portions of the last page beyond
+          * the end of the object are never written. Therefore, writeback is
+          * limited to i_size:
+          *
+          * - range entirely before EOF: write the complete range;
+          * - range crossing EOF: write only up to i_size;
+          * - range entirely beyond EOF: skip it. This can happen when i_size has
+          *   decreased since the page was dirtied, for example after a truncate.
+          *
+          * Skipping such ranges also prevents a negative length from wrapping
+          * in the unsigned write length.
+          */
+         if(rangeLast < isize)
+            length = pvrLast - pvrFirst + 1; // whole range is inside the file
+         else if(rangeFirst < isize)
+            length = isize - rangeFirst;     // range crosses EOF: send up to EOF
+         else
+            length = 0;                      // range starts at or after EOF: send nothing
 
-         state->kvecs[i].iov_base = page_address(page) + pvr_get_first(page);
+         state->kvecs[i].iov_base = page_address(page) + pvrFirst;
          state->kvecs[i].iov_len = length;
 
          *size += length;

@@ -1,3 +1,4 @@
+#include <common/net/message/nodes/HandshakeMsg.h>
 #include <common/net/message/nodes/HandshakeRespMsg.h>
 #include <common/app/log/LogContext.h>
 #include <program/Program.h>
@@ -18,13 +19,15 @@ bool HandshakeMsgEx::processIncoming(ResponseContext& ctx)
     const char* logContext = "HandshakeMsg";
     LogContext(logContext).log(Log_DEBUG, "ClientID: " + StringTk::uintToStr(this->getClientID()));
     FhgfsOpsErr handshakeRes = FhgfsOpsErr_INTERNAL;
+    bool clientWantsInvalV2 = this->isMsgHeaderCompatFeatureFlagSet(
+       HANDSHAKEMSG_COMPATFLAG_CLIENT_SUPPORTS_INVAL_V2);
     Socket* sock = ctx.getSocket();
     if (sock->commContext)
     {
         // Already registered. Client shouldn't do that
         handshakeRes = FhgfsOpsErr_INVAL;
     }
-    else if (! Program::getApp()->getConfig()->getSysRemoteInvalEnabled())
+    else if (! Program::getApp()->getConfig()->getSysRemoteInvalEnabled() || !clientWantsInvalV2)
     {
          handshakeRes = FhgfsOpsErr_NOTSUPP;
     }
@@ -43,6 +46,12 @@ bool HandshakeMsgEx::processIncoming(ResponseContext& ctx)
             handshakeRes = FhgfsOpsErr_INTERNAL;
         }
     }
-    ctx.sendResponse(HandshakeRespMsg(handshakeRes) );
+    HandshakeRespMsg resp(handshakeRes);
+    if (handshakeRes == FhgfsOpsErr_SUCCESS)
+    {
+       resp.addMsgHeaderCompatFeatureFlag(
+          HANDSHAKERESPMSG_COMPATFLAG_SERVER_SUPPORTS_INVAL_V2);
+    }
+    ctx.sendResponse(resp);
     return true;
 }

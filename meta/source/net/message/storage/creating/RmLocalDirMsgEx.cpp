@@ -54,7 +54,7 @@ std::unique_ptr<RmLocalDirMsgEx::ResponseState> RmLocalDirMsgEx::rmDir()
    FhgfsOpsErr res = metaStore->removeDirInode(delEntryInfo->getEntryID(),
          delEntryInfo->getIsBuddyMirrored());
 
-   return boost::make_unique<ResponseState>(res);
+   return std::make_unique<ResponseState>(res);
 }
 
 void RmLocalDirMsgEx::forwardToSecondary(ResponseContext& ctx)

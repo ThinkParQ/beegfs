@@ -2,7 +2,6 @@
 
 #include <common/storage/Path.h>
 #include <common/storage/striping/Raid0Pattern.h>
-#include <common/threading/SafeRWLock.h>
 #include <program/Program.h>
 
 bool RetrieveFsIDsMsgEx::processIncoming(ResponseContext& ctx)

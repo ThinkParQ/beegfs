@@ -95,21 +95,6 @@ class RemoteStorageTarget
          return rstIdVec;
       }
 
-      uint16_t getCoolDownPeriod() const
-      {
-         return coolDownPeriod;
-      }
-
-      uint16_t getFilePolicies() const
-      {
-         return filePolicies;
-      }
-
-      void setRstIds(std::vector<uint32_t> ids)
-      {
-         this->rstIdVec = ids;
-      }
-
       std::string toStr() const
       {
          std::stringstream ss;

@@ -1,11 +1,14 @@
 #include <components/chunkbalancer/ChunkBalancerMetaSlave.h>
 #include <program/Program.h>
 #include <chrono>
+#include <limits>
 
 #include "ChunkBalancerJob.h"
 
 ChunkBalancerJob::ChunkBalancerJob() :
-   PThread("ChunkBalancerJob")
+   PThread("ChunkBalancerJob"),
+   // queue limit is enforced by config, setting internal limit to unlimited to avoid workers blocking
+   copyCandidates(std::numeric_limits<unsigned>::max())
    {}
 
 ChunkBalancerJob::~ChunkBalancerJob()
@@ -146,6 +149,7 @@ void ChunkBalancerJob::run()
             }   
             incStatsWorker();
          }
+         sleep(1);
       }
       //get stat updates on work done by slaves
       for (int i = static_cast<int>(ChunkSlaveVec.size()) - 1; i >= 0; i--)
@@ -164,7 +168,7 @@ void ChunkBalancerJob::run()
       std::chrono::steady_clock::time_point currTime = std::chrono::steady_clock::now();
       iterationDuration = std::chrono::duration_cast<std::chrono::seconds>(currTime - lastUpdateTime);
       inodeLockStore->updateInodeLockTimesteps(iterationDuration.count(), CHUNKBALANCERJOB_MAX_LOCK_TIME_LIMIT, LockOperationType::CHUNK_REBALANCING);
-      lastUpdateTime = currTime;
+      lastUpdateTime += iterationDuration;
    }
 
 cleanup:
@@ -231,16 +235,20 @@ ChunkBalancerMetaSlave*  ChunkBalancerJob::createSyncSlave(ChunkSyncCandidateSto
 }
 
 
-FhgfsOpsErr ChunkBalancerJob::addChunkSyncCandidate(ChunkSyncCandidateFile* candidate)
+/**
+ * Queue all chunks of a file or none, so a retry after FhgfsOpsErr_AGAIN never queues a chunk twice.
+ */
+FhgfsOpsErr ChunkBalancerJob::addChunkSyncCandidates(std::vector<ChunkSyncCandidateFile>& candidates)
 {
    App* app = Program::getApp();
    Config* cfg = app->getConfig();
-   if (this->copyCandidates.getNumFiles() >= cfg->getTuneChunkBalanceQueueLimit())
+   if (this->copyCandidates.getNumFiles() + candidates.size() > cfg->getTuneChunkBalanceQueueLimit())
    {
-      LogContext(__func__).log(Log_WARNING, "Chunk Balancing queue is full, cannot add more chunks for balancing.");
+      LogContext(__func__).log(Log_DEBUG, "Chunk Balancing queue is full, cannot add more chunks for balancing.");
       return FhgfsOpsErr_AGAIN;
    }
-   copyCandidates.add(*candidate, this);
+   for (auto& candidate : candidates)
+      copyCandidates.add(candidate, this);
    return FhgfsOpsErr_SUCCESS;
 }
 

@@ -44,7 +44,7 @@ std::unique_ptr<MirroredMessageResponseState> SetFilePatternMsgEx::executeLocall
 
    auto [inode, referenceRes] = metaStore->referenceFile(entryInfo);
    if (unlikely(!inode))
-      return boost::make_unique<ResponseState>(referenceRes);
+      return std::make_unique<ResponseState>(referenceRes);
 
    // Ignore if the request did not contain RST configuration:
    if (!rst->hasInvalidVersion())
@@ -78,7 +78,7 @@ std::unique_ptr<MirroredMessageResponseState> SetFilePatternMsgEx::executeLocall
    if (!isSecondary && res == FhgfsOpsErr_SUCCESS)
       invalidate_target_by_entryid(entryInfo->getEntryID());
 
-   return boost::make_unique<ResponseState>(res);
+   return std::make_unique<ResponseState>(res);
 }
 
 void SetFilePatternMsgEx::forwardToSecondary(ResponseContext& ctx)

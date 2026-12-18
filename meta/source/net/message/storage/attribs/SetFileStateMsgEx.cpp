@@ -43,10 +43,10 @@ std::unique_ptr<MirroredMessageResponseState> SetFileStateMsgEx::executeLocally(
    {
       LogContext(logContext).log(Log_DEBUG, "Setting file state failed. EntryID: " +
          getEntryInfo()->getEntryID());
-      return boost::make_unique<ResponseState>(res);
+      return std::make_unique<ResponseState>(res);
    }
 
-   return boost::make_unique<ResponseState>(res);
+   return std::make_unique<ResponseState>(res);
 }
 
 void SetFileStateMsgEx::forwardToSecondary(ResponseContext& ctx)

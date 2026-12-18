@@ -48,7 +48,7 @@ std::unique_ptr<MirroredMessageResponseState> GetEntryInfoMsgEx::executeLocally(
    uint32_t numSessionsWrite = 0;
    uint8_t dataState = 0;
 
-   add_target_watch_for_connected_watcher(ctx, this->getEntryInfo());
+   CacheId inodeCid = mint_inode_cacheid_for_connected_watcher(ctx, this->getEntryInfo());
 
    if (entryInfo->getParentEntryID().empty())
    {
@@ -75,12 +75,13 @@ std::unique_ptr<MirroredMessageResponseState> GetEntryInfoMsgEx::executeLocally(
    resp.setNumSessionsRead(numSessionsRead);
    resp.setNumSessionsWrite(numSessionsWrite);
    resp.setFileDataState(dataState);
+   resp.setInodeCacheId(inodeCid);
 
    App* app = Program::getApp();
    app->getNodeOpStats()->updateNodeOp(ctx.getSocket()->getPeerIP(), MetaOpCounter_GETENTRYINFO,
       getMsgHeaderUserID() );
 
-   return boost::make_unique<ResponseState>(std::move(resp));
+   return std::make_unique<ResponseState>(std::move(resp));
 }
 
 

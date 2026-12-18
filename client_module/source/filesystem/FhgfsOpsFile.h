@@ -40,18 +40,18 @@ extern struct address_space_operations fhgfs_address_ops;
 extern struct address_space_operations fhgfs_address_pagecache_ops;
 
 
-extern loff_t FhgfsOps_llseekdir(struct file *file, loff_t offset, int origin);
-extern loff_t FhgfsOps_llseek(struct file *file, loff_t offset, int origin);
+loff_t FhgfsOps_llseekdir(struct file *file, loff_t offset, int origin);
+loff_t FhgfsOps_llseek(struct file *file, loff_t offset, int origin);
 
-extern int FhgfsOps_opendirIncremental(struct inode* inode, struct file* file);
-extern int FhgfsOps_releasedir(struct inode* inode, struct file* file);
+int FhgfsOps_opendirIncremental(struct inode* inode, struct file* file);
+int FhgfsOps_releasedir(struct inode* inode, struct file* file);
 
-extern int FhgfsOps_iterateIncremental(struct file* file, struct dir_context* ctx);
+int FhgfsOps_iterateIncremental(struct file* file, struct dir_context* ctx);
 
-extern int FhgfsOps_open(struct inode* inode, struct file* file);
-extern int FhgfsOps_openReferenceHandle(App* app, struct inode* inode, struct file* file,
+int FhgfsOps_open(struct inode* inode, struct file* file);
+int FhgfsOps_openReferenceHandle(App* app, struct inode* inode, struct file* file,
    unsigned openFlags, LookupIntentInfoOut* lookupInfo, uint32_t* outVersion);
-extern int FhgfsOps_release(struct inode* inode, struct file* file);
+int FhgfsOps_release(struct inode* inode, struct file* file);
 
 
 #ifdef KERNEL_HAS_FSYNC_RANGE /* added in vanilla 3.1 */
@@ -63,28 +63,28 @@ extern int FhgfsOps_release(struct inode* inode, struct file* file);
    int FhgfsOps_fsync(struct file* file, struct dentry* dentry, int datasync);
 #endif // LINUX_VERSION_CODE
 
-extern int __FhgfsOps_flush(App* app, struct file *file, bool discardCacheOnError,
+int __FhgfsOps_flush(App* app, struct file *file, bool discardCacheOnError,
    bool forceRemoteFlush, bool checkSession, bool isClose);
 
-extern int FhgfsOps_flock(struct file* file, int cmd, struct file_lock* fileLock);
-extern int FhgfsOps_lock(struct file* file, int cmd, struct file_lock* fileLock);
+int FhgfsOps_flock(struct file* file, int cmd, struct file_lock* fileLock);
+int FhgfsOps_lock(struct file* file, int cmd, struct file_lock* fileLock);
 
-extern int FhgfsOps_readlink(struct dentry* dentry, char __user* buf, int size);
+int FhgfsOps_readlink(struct dentry* dentry, char __user* buf, int size);
 
-extern ssize_t FhgfsOps_read(struct file* file, char __user *buf, size_t size,
+ssize_t FhgfsOps_read(struct file* file, char __user *buf, size_t size,
    loff_t* offsetPointer);
-extern ssize_t FhgfsOps_write(struct file* file, const char __user *buf, size_t size,
+ssize_t FhgfsOps_write(struct file* file, const char __user *buf, size_t size,
    loff_t* offsetPointer);
 
 ssize_t FhgfsOps_read_iter(struct kiocb *iocb, struct iov_iter *to);
 ssize_t FhgfsOps_write_iter(struct kiocb *iocb, struct iov_iter *from);
 
-extern int FhgfsOps_mmap(struct file *, struct vm_area_struct *);
+int FhgfsOps_mmap(struct file *, struct vm_area_struct *);
 
-extern ssize_t FhgfsOps_directIO(struct kiocb *iocb, struct iov_iter *iter);
+ssize_t FhgfsOps_directIO(struct kiocb *iocb, struct iov_iter *iter);
 
-extern int FhgfsOps_releaseCancelLocks(struct inode* inode, struct file* file);
-extern ssize_t __FhgfsOps_readSparse(struct file* file, struct iov_iter *iter, size_t size,
+int FhgfsOps_releaseCancelLocks(struct inode* inode, struct file* file);
+ssize_t __FhgfsOps_readSparse(struct file* file, struct iov_iter *iter, size_t size,
    loff_t offset);
 
 

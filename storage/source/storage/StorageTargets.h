@@ -13,7 +13,7 @@
 #include <app/config/Config.h>
 #include <storage/QuotaBlockDevice.h>
 
-#include <boost/optional.hpp>
+#include <optional>
 #include <atomic>
 #include <chrono>
 
@@ -40,7 +40,10 @@ class StorageTarget
       uint16_t getID() const { return id; }
       const FDHandle& getChunkFD() const { return chunkFD; }
       const FDHandle& getMirrorFD() const { return mirrorFD; }
+      size_t getLogicalBlockSize() const { return logicalBlockSize; }
+      bool isDirectIOCapable() const { return directIOCapable_; }
       const QuotaBlockDevice& getQuotaBlockDevice() const { return quotaBlockDevice; }
+      bool isOnNVMe() const { return isOnNVMe_; }
 
       TargetConsistencyState getConsistencyState() const
       {
@@ -75,12 +78,12 @@ class StorageTarget
          offlineTimeoutEnd = std::chrono::steady_clock::now() + timeout;
       }
 
-      boost::optional<std::chrono::milliseconds> getOfflineTimeout() const
+      std::optional<std::chrono::milliseconds> getOfflineTimeout() const
       {
          {
             RWLockGuard const lock(rwlock, SafeRWLock_READ);
             if (!offlineTimeoutEnd)
-              return boost::none;
+              return std::nullopt;
 
             const auto remaining = *offlineTimeoutEnd - std::chrono::steady_clock::now();
             if (remaining.count() > 0)
@@ -88,20 +91,20 @@ class StorageTarget
          }
 
          RWLockGuard const lock(rwlock, SafeRWLock_WRITE);
-         offlineTimeoutEnd = boost::none;
-         return boost::none;
+         offlineTimeoutEnd = std::nullopt;
+         return std::nullopt;
       }
 
       bool getBuddyNeedsResync() const
       {
-         return (buddyNeedsResyncFile.read().get_value_or(0) & BUDDY_RESYNC_REQUIRED_FLAG) != 0;
+         return (buddyNeedsResyncFile.read().value_or(0) & BUDDY_RESYNC_REQUIRED_FLAG) != 0;
       }
 
       void setBuddyNeedsResync(bool needsResync);
 
       std::pair<bool, std::chrono::system_clock::time_point> getLastBuddyComm() const
       {
-         const auto state = lastBuddyCommFile.read().get_value_or({});
+         const auto state = lastBuddyCommFile.read().value_or(LastBuddyComm{});
          if (state.overrideSecs == 0)
             return {false, std::chrono::system_clock::from_time_t(state.lastCommSecs)};
          else
@@ -112,7 +115,7 @@ class StorageTarget
       {
          RWLockGuard const lock(rwlock, SafeRWLock_WRITE);
 
-         auto state = lastBuddyCommFile.read().get_value_or({});
+         auto state = lastBuddyCommFile.read().value_or(LastBuddyComm{});
          if (isOverride)
             state.overrideSecs = std::chrono::system_clock::to_time_t(time);
          else
@@ -169,6 +172,9 @@ class StorageTarget
       uint16_t id;
       FDHandle chunkFD;
       FDHandle mirrorFD;
+      size_t logicalBlockSize;
+      bool isOnNVMe_;
+      bool directIOCapable_;
       PreallocatedFile<uint8_t> buddyNeedsResyncFile;
       PreallocatedFile<LastBuddyComm> lastBuddyCommFile;
       QuotaBlockDevice quotaBlockDevice; // quota related information about the block device
@@ -181,8 +187,8 @@ class StorageTarget
       mutable RWLock rwlock;
       TargetConsistencyState consistencyState;
       bool cleanShutdown; // Was the previous session cleanly shut down?
-      mutable boost::optional<std::chrono::steady_clock::time_point> offlineTimeoutEnd;
-      boost::optional<TimerQueue::EntryHandle> setBuddyNeedsResyncEntry;
+      mutable std::optional<std::chrono::steady_clock::time_point> offlineTimeoutEnd;
+      std::optional<TimerQueue::EntryHandle> setBuddyNeedsResyncEntry;
 
       bool setBuddyNeedsResyncComm();
 
@@ -196,15 +202,7 @@ class StorageTarget
 };
 
 typedef std::map<uint16_t, std::unique_ptr<StorageTarget>> StorageTargetMap;
-typedef StorageTargetMap::iterator StorageTargetMapIter;
 typedef StorageTargetMap::const_iterator StorageTargetMapCIter;
-
-typedef std::map<uint16_t, TargetConsistencyState> ConsistencyStateMap;
-typedef ConsistencyStateMap::iterator ConsistencyStateMapIter;
-typedef ConsistencyStateMap::const_iterator ConsistencyStateMapCIter;
-typedef ConsistencyStateMap::value_type ConsistencyStateMapVal;
-
-typedef std::map<uint16_t, unsigned> TargetNeedsResyncCountMap;
 
 class StorageTargets
 {

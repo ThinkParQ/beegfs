@@ -5,4 +5,32 @@ set -e
 mkdir -p /var/lib/beegfs/client/
 touch /var/lib/beegfs/client/force-auto-build
 
+case "$1" in
+   configure)
+      # debian/rules now suppresses dh_installsystemd's automatic
+      # start/restart-on-upgrade behavior (via --no-start and
+      # --no-stop-on-upgrade). As a result, package installation
+      # and upgrades leave BeeGFS services in their current state
+      # until the administrator explicitly starts or restarts them.
+      #
+      # One side effect is that debhelper also omits the associated
+      # `systemctl daemon-reload`, since it is bundled into the same
+      # autoscript as the restart action. Without a daemon-reload,
+      # systemd continues using the previously loaded
+      # beegfs-client.service definition even after the updated unit
+      # file has been installed, which surfaces as a warning on the
+      # next service restart.
+      #
+      # Run daemon-reload explicitly so that updated unit files are
+      # recognized immediately, while still preserving the policy of
+      # not automatically restarting services during package
+      # installation or upgrade. Note this only refreshes systemd's
+      # view of the unit file — it does not reload the kernel module
+      # or touch the BeeGFS mount.
+      if [ -d /run/systemd/system ]; then
+         systemctl --system daemon-reload >/dev/null 2>&1 || true
+      fi
+      ;;
+esac
+
 #DEBHELPER#

@@ -47,7 +47,7 @@ struct DirEntry
    uint32_t hasInlinedInode:1;
    uint32_t isBuddyMirrored:1;          /* 76 */
 
-   typedef boost::tuple<EntryID, EntryID, uint32_t, int32_t, uint32_t, uint64_t> KeyType;
+   typedef std::tuple<EntryID, EntryID, uint32_t, int32_t, uint32_t, uint64_t> KeyType;
 
    KeyType pkey() const
    {

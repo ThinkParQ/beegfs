@@ -25,19 +25,19 @@ typedef struct FhgfsSuperBlockInfo FhgfsSuperBlockInfo;
 
 
 
-extern int FhgfsOps_registerFilesystem(void);
-extern int FhgfsOps_unregisterFilesystem(void);
+int FhgfsOps_registerFilesystem(void);
+int FhgfsOps_unregisterFilesystem(void);
 
-extern void FhgfsOps_putSuper(struct super_block* sb);
-extern void FhgfsOps_killSB(struct super_block* sb);
+void FhgfsOps_putSuper(struct super_block* sb);
+void FhgfsOps_killSB(struct super_block* sb);
 #ifdef KERNEL_HAS_SHOW_OPTIONS_DENTRY
-extern int FhgfsOps_showOptions(struct seq_file* sf, struct dentry* dentry);
+int FhgfsOps_showOptions(struct seq_file* sf, struct dentry* dentry);
 #else
-extern int FhgfsOps_showOptions(struct seq_file* sf, struct vfsmount* vfs);
+int FhgfsOps_showOptions(struct seq_file* sf, struct vfsmount* vfs);
 #endif
 
 #ifndef KERNEL_HAS_ONLY_INIT_FS_CONTEXT
-extern int  FhgfsOps_fillSuper(struct super_block* sb, void* rawMountOptions, int silent);
+int  FhgfsOps_fillSuper(struct super_block* sb, void* rawMountOptions, int silent);
 #endif
 
 // getters & setters

@@ -2,6 +2,7 @@
 
 #include <common/net/message/storage/attribs/ListXAttrMsg.h>
 #include <common/net/message/storage/attribs/ListXAttrRespMsg.h>
+#include <common/storage/CacheId.h>
 #include <net/message/MirroredMessage.h>
 
 class ListXAttrMsgResponseState : public MirroredMessageResponseState
@@ -14,13 +15,15 @@ class ListXAttrMsgResponseState : public MirroredMessageResponseState
       ListXAttrMsgResponseState(ListXAttrMsgResponseState&& other) :
          value(std::move(other.value)),
          size(other.size),
-         returnCode(other.returnCode)
+         returnCode(other.returnCode),
+         inodeCacheId(other.inodeCacheId)
       {
       }
 
       void sendResponse(NetMessage::ResponseContext& ctx) override
       {
          ListXAttrRespMsg resp(value, size, returnCode);
+         resp.setCacheId(inodeCacheId);
          ctx.sendResponse(resp);
       }
 
@@ -36,6 +39,7 @@ class ListXAttrMsgResponseState : public MirroredMessageResponseState
       void setListXAttrValue(const StringVector& value) { this->value = value; }
       void setSize(size_t size) { this->size = size; }
       void setListXAttrResult(FhgfsOpsErr result) { this->returnCode = result; }
+      void setInodeCacheId(CacheId cid) { this->inodeCacheId = cid; }
 
     protected:
       uint32_t serializerTag() const override { return NETMSGTYPE_ListXAttr; }
@@ -45,6 +49,7 @@ class ListXAttrMsgResponseState : public MirroredMessageResponseState
       StringVector value;
       size_t size;
       FhgfsOpsErr returnCode;
+      CacheId inodeCacheId = CACHE_ID_NONE;
 };
 
 class ListXAttrMsgEx : public MirroredMessage<ListXAttrMsg, FileIDLock>

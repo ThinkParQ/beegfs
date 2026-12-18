@@ -44,28 +44,28 @@ enum EventLogMask
 };
 
 
-extern __must_check bool Config_init(Config* this, MountConfig* mountConfig);
-extern Config* Config_construct(MountConfig* mountConfig);
-extern void Config_uninit(Config* this);
-extern void Config_destruct(Config* this);
+__must_check bool Config_init(Config* this, MountConfig* mountConfig);
+Config* Config_construct(MountConfig* mountConfig);
+void Config_uninit(Config* this);
+void Config_destruct(Config* this);
 
-extern bool _Config_initConfig(Config* this, MountConfig* mountConfig);
-extern StrCpyMapIter _Config_eraseFromConfigMap(Config* this, StrCpyMapIter* iter);
-extern void _Config_loadDefaults(Config* this);
-extern bool _Config_applyConfigMap(Config* this);
-extern void _Config_configMapRedefine(Config* this, char* keyStr, const char* valueStr);
-extern void __Config_addLineToConfigMap(Config* this, char* line);
+bool _Config_initConfig(Config* this, MountConfig* mountConfig);
+StrCpyMapIter _Config_eraseFromConfigMap(Config* this, StrCpyMapIter* iter);
+void _Config_loadDefaults(Config* this);
+bool _Config_applyConfigMap(Config* this);
+void _Config_configMapRedefine(Config* this, char* keyStr, const char* valueStr);
+void __Config_addLineToConfigMap(Config* this, char* line);
 
-extern void __Config_loadFromMountConfig(Config* this, MountConfig* mountConfig);
-extern bool __Config_loadFromFile(struct Config* this, const char* filename);
-extern bool Config_loadStringListFile(const char* filename,
+void __Config_loadFromMountConfig(Config* this, MountConfig* mountConfig);
+bool __Config_loadFromFile(struct Config* this, const char* filename);
+bool Config_loadStringListFile(const char* filename,
    StrCpyList* outList);
-extern bool Config_loadUInt16ListFile(struct Config* this, const char* filename,
+bool Config_loadUInt16ListFile(struct Config* this, const char* filename,
    UInt16List* outList);
 
-extern bool __Config_initImplicitVals(Config* this);
-extern void __Config_initConnNumCommRetries(Config* this);
-extern void __Config_initTuneFileCacheTypeNum(Config* this);
+bool __Config_initImplicitVals(Config* this);
+void __Config_initConnNumCommRetries(Config* this);
+void __Config_initTuneFileCacheTypeNum(Config* this);
 void __Config_initSysInodeIDStyleNum(Config* this);
 bool __Config_initConnAuthHash(Config* this, char* connAuthFile, uint64_t* outConnAuthHash);
 void __Config_initConnRDMAKeyTypeNum(Config* this);

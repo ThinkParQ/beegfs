@@ -2,7 +2,7 @@
 
 #include <common/nodes/NodeCapacityPools.h>
 #include <common/nodes/TargetMapper.h>
-#include <common/threading/SafeRWLock.h>
+#include <common/threading/RWLockGuard.h>
 #include <common/Common.h>
 #include <common/nodes/NodeStore.h>
 #include <common/nodes/MirrorBuddyGroup.h>
@@ -56,7 +56,6 @@ class MirrorBuddyGroupMapper
       void attachMetaCapacityPools(NodeCapacityPools* capacityPools);
 
       void attachStoragePoolStore(StoragePoolStore* storagePools);
-      void attachNodeStore(NodeStore* usableNodes);
 
    protected:
       TargetMapper* targetMapper;
@@ -146,30 +145,6 @@ class MirrorBuddyGroupMapper
       }
 
    private:
-
-      /**
-       * Unlocked version of getSecondaryTargetID. Caller must hold read lock.
-       */
-      uint16_t getSecondaryTargetIDUnlocked(uint16_t mirrorBuddyGroupID) const
-      {
-         MirrorBuddyGroupMapCIter iter = mirrorBuddyGroups.find(mirrorBuddyGroupID);
-         if (likely(iter != mirrorBuddyGroups.end() ) )
-            return iter->second.secondTargetID;
-         else
-            return 0;
-      }
-
-      /**
-       * Unlocked version of getPrimaryTargetID. Caller must hold read lock.
-       */
-      uint16_t getPrimaryTargetIDUnlocked(uint16_t mirrorBuddyGroupID) const
-      {
-         MirrorBuddyGroupMapCIter iter = mirrorBuddyGroups.find(mirrorBuddyGroupID);
-         if (likely(iter != mirrorBuddyGroups.end() ) )
-            return iter->second.firstTargetID;
-         else
-            return 0;
-      }
 
       uint16_t getLocalGroupIDUnlocked() const
       {

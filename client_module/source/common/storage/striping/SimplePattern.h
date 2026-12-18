@@ -14,14 +14,14 @@ static inline SimplePattern* SimplePattern_construct(
 static inline void SimplePattern_uninit(StripePattern* this);
 
 // virtual functions
-extern bool SimplePattern_deserializePattern(StripePattern* this, DeserializeCtx* ctx);
+bool SimplePattern_deserializePattern(StripePattern* this, DeserializeCtx* ctx);
 
-extern size_t SimplePattern_getStripeTargetIndex(StripePattern* this, int64_t pos);
-extern uint16_t SimplePattern_getStripeTargetID(StripePattern* this, int64_t pos);
-extern unsigned SimplePattern_getMinNumTargets(StripePattern* this);
-extern unsigned SimplePattern_getDefaultNumTargets(StripePattern* this);
-extern void SimplePattern_getStripeTargetIDsCopy(StripePattern* this, UInt16Vec* outTargetIDs);
-extern UInt16Vec* SimplePattern_getStripeTargetIDs(StripePattern* this);
+size_t SimplePattern_getStripeTargetIndex(StripePattern* this, int64_t pos);
+uint16_t SimplePattern_getStripeTargetID(StripePattern* this, int64_t pos);
+unsigned SimplePattern_getMinNumTargets(StripePattern* this);
+unsigned SimplePattern_getDefaultNumTargets(StripePattern* this);
+void SimplePattern_getStripeTargetIDsCopy(StripePattern* this, UInt16Vec* outTargetIDs);
+UInt16Vec* SimplePattern_getStripeTargetIDs(StripePattern* this);
 
 
 

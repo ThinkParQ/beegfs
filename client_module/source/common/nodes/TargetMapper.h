@@ -16,18 +16,18 @@ struct TargetMapper;
 typedef struct TargetMapper TargetMapper;
 
 
-extern void TargetMapper_init(TargetMapper* this);
-extern TargetMapper* TargetMapper_construct(void);
-extern void TargetMapper_uninit(TargetMapper* this);
-extern void TargetMapper_destruct(TargetMapper* this);
+void TargetMapper_init(TargetMapper* this);
+TargetMapper* TargetMapper_construct(void);
+void TargetMapper_uninit(TargetMapper* this);
+void TargetMapper_destruct(TargetMapper* this);
 
-extern bool TargetMapper_mapTarget(TargetMapper* this, uint16_t targetID,
+bool TargetMapper_mapTarget(TargetMapper* this, uint16_t targetID,
    NumNodeID nodeID);
 
-extern void TargetMapper_syncTargets(TargetMapper* this, struct list_head* mappings);
-extern void TargetMapper_getTargetIDs(TargetMapper* this, UInt16List* outTargetIDs);
+void TargetMapper_syncTargets(TargetMapper* this, struct list_head* mappings);
+void TargetMapper_getTargetIDs(TargetMapper* this, UInt16List* outTargetIDs);
 
-extern NumNodeID TargetMapper_getNodeID(TargetMapper* this, uint16_t targetID);
+NumNodeID TargetMapper_getNodeID(TargetMapper* this, uint16_t targetID);
 
 struct TargetMapper
 {

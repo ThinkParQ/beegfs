@@ -15,7 +15,7 @@ typedef struct ListDirFromOffsetRespMsg ListDirFromOffsetRespMsg;
 static inline void ListDirFromOffsetRespMsg_init(ListDirFromOffsetRespMsg* this);
 
 // virtual functions
-extern bool ListDirFromOffsetRespMsg_deserializePayload(NetMessage* this, DeserializeCtx* ctx);
+bool ListDirFromOffsetRespMsg_deserializePayload(NetMessage* this, DeserializeCtx* ctx);
 
 // inliners
 static inline void ListDirFromOffsetRespMsg_parseNames(ListDirFromOffsetRespMsg* this,

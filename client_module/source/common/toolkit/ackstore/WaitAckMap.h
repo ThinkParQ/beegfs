@@ -39,10 +39,10 @@ static inline size_t WaitAckMap_length(WaitAckMap* this);
 
 static inline void WaitAckMap_clear(WaitAckMap* this);
 
-extern struct WaitAckMapIter WaitAckMap_find(WaitAckMap* this, const char* searchKey);
-extern struct WaitAckMapIter WaitAckMap_begin(WaitAckMap* this);
+struct WaitAckMapIter WaitAckMap_find(WaitAckMap* this, const char* searchKey);
+struct WaitAckMapIter WaitAckMap_begin(WaitAckMap* this);
 
-extern int compareWaitAckMapElems(const void* key1, const void* key2);
+int compareWaitAckMapElems(const void* key1, const void* key2);
 
 
 struct WaitAckNotification

@@ -165,19 +165,6 @@ void NodeCapacityPools::syncPoolsFromLists(const UInt16ListVector& lists)
 }
 
 /**
- * Note: More efficient than the list version, because this will swap directly.
- *
- * @param sets the capacity pool sets in a vector with mappings lists[CapacityPoolType]; don't
- *        use contents after calling this!
- */
-void NodeCapacityPools::syncPoolsFromSets(UInt16SetVector& sets)
-{
-   RWLockGuard lock(rwlock, SafeRWLock_WRITE);
-
-   sets.swap(pools);
-}
-
-/**
  * @return the capacity pool lists in a vector with mappings lists[CapacityPoolType]
  */
 UInt16ListVector NodeCapacityPools::getPoolsAsLists() const

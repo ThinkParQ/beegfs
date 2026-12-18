@@ -8,7 +8,7 @@
 #include <stdexcept>
 #include <string>
 #include <mutex>
-#include <vector>
+#include <memory>
 
 #include <fcntl.h>
 #include <stdio.h>
@@ -117,7 +117,7 @@ class DiskList {
       {
          std::lock_guard<Mutex> lock(mtx);
 
-         boost::scoped_array<char> buffer;
+         std::unique_ptr<char[]> buffer;
 
          ssize_t size = serializeIntoNewBuffer(data, buffer);
          if (size < 0)

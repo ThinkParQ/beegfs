@@ -35,7 +35,6 @@
 #include <algorithm>
 #include <sys/time.h>
 #include <fcntl.h>
-#include <boost/smart_ptr/make_unique.hpp>
 #include <memory>
 
 /**
@@ -236,7 +235,7 @@ enum LogType
  *    available otherwise
  * - DEBUG_REFCOUNT: Enables debugging of ObjectReferencer::refCount. Error messages will
  *    be logged if refCount is less than zero
- * - DEBUG_MUTEX_LOCKING: Enables the debug functionality of the SafeRWLock class
+ * - DEBUG_MUTEX_LOCKING: Enables debug lock-state checks (e.g. RWLock::isRWLocked assertions)
  * - BEEGFS_DEBUG_PROFILING: Additional timestamps in log messages.
  */
 

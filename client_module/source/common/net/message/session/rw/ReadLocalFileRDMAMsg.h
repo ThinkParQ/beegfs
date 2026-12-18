@@ -16,7 +16,7 @@ static inline void ReadLocalFileRDMAMsg_initFromSession(ReadLocalFileRDMAMsg* th
    unsigned accessFlags, int64_t offset, int64_t count, RdmaInfo *rdmap);
 
 // virtual functions
-extern void ReadLocalFileRDMAMsg_serializePayload(NetMessage* this, SerializeCtx* ctx);
+void ReadLocalFileRDMAMsg_serializePayload(NetMessage* this, SerializeCtx* ctx);
 
 
 struct ReadLocalFileRDMAMsg

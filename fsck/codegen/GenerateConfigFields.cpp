@@ -121,10 +121,10 @@ int main()
    gen.field("checkWrongDirAttribs",            "false", CFGTYPE_BOOL);
    gen.field("checkOldStyledHardlinks",         "false", CFGTYPE_BOOL);
 
-   const char *dirpath = "../generated";  // relative to build directory
    const char *classname = "FsckConfigFields";
 
-   generate_config_sources(&gen, dirpath, classname);
+   // The macros are defined by the CMake function add_config_generator
+   generate_config_sources(&gen, OUTPUT_HEADER_FILE, OUTPUT_DEF_FILE, classname);
 
    return 0;
 }

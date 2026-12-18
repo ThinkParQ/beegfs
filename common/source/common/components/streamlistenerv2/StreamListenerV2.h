@@ -1,7 +1,7 @@
 #pragma once
 
 #include <common/app/log/LogContext.h>
-#include <common/components/worker/queue/StreamListenerWorkQueue.h>
+#include <common/components/worker/queue/AbstractWorkQueue.h>
 #include <common/components/ComponentInitException.h>
 #include <common/net/sock/StandardSocket.h>
 #include <common/net/sock/RDMASocket.h>
@@ -51,7 +51,7 @@ class StreamListenerV2 : public PThread
 
    public:
       StreamListenerV2(const std::string& listenerID, AbstractApp* app,
-         StreamListenerWorkQueue* workQueue);
+         AbstractWorkQueue* workQueue);
       virtual ~StreamListenerV2();
 
 
@@ -59,7 +59,7 @@ class StreamListenerV2 : public PThread
       AbstractApp*      app;
       LogContext        log;
 
-      StreamListenerWorkQueue* workQueue; // may be NULL in derived classes with own getWorkQueue()
+      AbstractWorkQueue* workQueue; // may be NULL in derived classes with own getWorkQueue()
 
       int               epollFD;
       PollList          pollList;
@@ -108,7 +108,7 @@ class StreamListenerV2 : public PThread
        * Note: This default implementation just ignores the given targetID. Derived classes will
        * make use of it.
        */
-      virtual StreamListenerWorkQueue* getWorkQueue(uint16_t targetID) const
+      virtual AbstractWorkQueue* getWorkQueue(uint16_t targetID) const
       {
          return this->workQueue;
       }

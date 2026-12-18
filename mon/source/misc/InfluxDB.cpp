@@ -7,14 +7,13 @@
 
 #include <thread>
 #include <chrono>
-#include <boost/algorithm/string/replace.hpp>
 
 static const std::string retentionPolicyName = "auto";
 
 InfluxDB::InfluxDB(Config cfg) :
    config(std::move(cfg))
 {
-   curlWrapper = boost::make_unique<CurlWrapper>(config.httpTimeout, config.curlCheckSSLCertificates);
+   curlWrapper = std::make_unique<CurlWrapper>(config.httpTimeout, config.curlCheckSSLCertificates);
    if  (config.dbVersion == INFLUXDB)
    {
       if (!config.username.empty())
@@ -380,9 +379,16 @@ bool InfluxDB::sendPing() const
  */
 std::string InfluxDB::escapeStringForWrite(const std::string& str)
 {
-   std::string result = str;
-   boost::replace_all(result, " ", "\\ ");
-   boost::replace_all(result, "=", "\\=");
-   boost::replace_all(result, ",", "\\,");
-   return result;
+    std::string result;
+    result.reserve(str.size());
+    for (char c : str)
+    {
+        if (c == ' ' || c == '=' || c == ',')
+        {
+            result += '\\';
+        }
+        result += c;
+    }
+
+    return result;
 }

@@ -35,13 +35,13 @@ std::unique_ptr<MirroredMessageResponseState> BumpFileVersionMsgEx::executeLocal
 
    auto [inode, referenceRes] = metaStore->referenceFile(&getEntryInfo());
    if (!inode)
-      return boost::make_unique<ResponseState>(FhgfsOpsErr_INTERNAL);
+      return std::make_unique<ResponseState>(FhgfsOpsErr_INTERNAL);
 
    if (isMsgHeaderFeatureFlagSet(BUMPFILEVERSIONMSG_FLAG_PERSISTENT) &&
          !inode->incrementFileVersion(&getEntryInfo()))
    {
       metaStore->releaseFile(getEntryInfo().getParentEntryID(), inode);
-      return boost::make_unique<ResponseState>(FhgfsOpsErr_SAVEERROR);
+      return std::make_unique<ResponseState>(FhgfsOpsErr_SAVEERROR);
    }
 
    if (!isSecondary && app->getFileEventLogger() && getFileEvent())
@@ -59,7 +59,7 @@ std::unique_ptr<MirroredMessageResponseState> BumpFileVersionMsgEx::executeLocal
    }
 
    metaStore->releaseFile(getEntryInfo().getParentEntryID(), inode);
-   return boost::make_unique<ResponseState>(FhgfsOpsErr_SUCCESS);
+   return std::make_unique<ResponseState>(FhgfsOpsErr_SUCCESS);
 }
 
 void BumpFileVersionMsgEx::forwardToSecondary(ResponseContext& ctx)
